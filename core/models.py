@@ -59,6 +59,9 @@ class Plan(Base):
     training_enabled: Mapped[bool] = mapped_column(default=False)
     training_weeks_override: Mapped[int | None]
     fitness_override: Mapped[FitnessLevel | None]
+    altitude_ticks: Mapped[list["AltitudeTick"]] = relationship(
+        back_populates="plan", cascade="all, delete-orphan"
+    )
     weeks: Mapped[list["TrainingWeek"]] = relationship(
         back_populates="plan", order_by="TrainingWeek.starts_on", cascade="all, delete-orphan"
     )
@@ -96,6 +99,16 @@ class TrainingWeek(Base):
     sessions: Mapped[list["TrainingSession"]] = relationship(
         back_populates="week", order_by="TrainingSession.position", cascade="all, delete-orphan"
     )
+
+
+class AltitudeTick(Base):
+    """A ticked item on an expedition plan's altitude reminders checklist."""
+
+    __tablename__ = "altitude_tick"
+
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.id"), primary_key=True)
+    item_key: Mapped[str] = mapped_column(primary_key=True)
+    plan: Mapped[Plan] = relationship(back_populates="altitude_ticks")
 
 
 class TrainingSession(Base):

@@ -9,10 +9,12 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
 from core.gpx import GpxRoute, parse_gpx
 from core.models import (
     DEFAULT_TRAINING_WEEKS,
     TRAINING_ON_BY_DEFAULT,
+    AltitudeTick,
     Base,
     Plan,
     PlanType,
@@ -138,6 +140,21 @@ class TrainingPlanView:
     fitness: FitnessLevel
     fitness_override: FitnessLevel | None
     weeks: list[WeekView]
+    completed: int
+    total: int
+    disclaimer: str
+
+
+@dataclass(frozen=True)
+class ChecklistItem:
+    key: str
+    text: str
+    ticked: bool
+
+
+@dataclass(frozen=True)
+class AltitudeChecklist:
+    items: list[ChecklistItem]
     completed: int
     total: int
     disclaimer: str
@@ -343,6 +360,34 @@ class Planner:
         return [
             OtherHike(_summary(o), done=_last_day(o) < today) for o in others
         ]
+
+    # --- Altitude reminders --------------------------------------------------
+
+    def altitude_checklist(self, plan_id: int) -> AltitudeChecklist | None:
+        """The altitude reminders checklist; only expedition plans have one."""
+        with self._sessions() as s:
+            plan = _load_plan(s, plan_id)
+            if plan.type != PlanType.EXPEDITION:
+                return None
+            ticked = {t.item_key for t in plan.altitude_ticks}
+            items = [ChecklistItem(k, text, k in ticked) for k, text in ALTITUDE_REMINDERS]
+            return AltitudeChecklist(
+                items=items,
+                completed=sum(i.ticked for i in items),
+                total=len(items),
+                disclaimer=ALTITUDE_DISCLAIMER,
+            )
+
+    def tick_altitude_item(self, plan_id: int, key: str, ticked: bool) -> None:
+        if key not in ALTITUDE_KEYS:
+            raise ValueError(f"unknown altitude reminder: {key}")
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            existing = next((t for t in plan.altitude_ticks if t.item_key == key), None)
+            if ticked and existing is None:
+                plan.altitude_ticks.append(AltitudeTick(item_key=key))
+            elif not ticked and existing is not None:
+                plan.altitude_ticks.remove(existing)
 
     # --- Stages ----------------------------------------------------------
 

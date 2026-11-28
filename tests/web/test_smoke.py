@@ -249,3 +249,24 @@ def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
 
     assert response.status_code == 200
     assert b"Ben Nevis" in response.data
+
+
+def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
+    client: FlaskClient, planner: Planner
+) -> None:
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    assert b"Altitude reminders" in client.get(f"/plans/{kili.id}").data
+    assert b"Altitude reminders" not in client.get(f"/plans/{munro.id}").data
+    checklist = planner.altitude_checklist(kili.id)
+    assert checklist is not None
+
+    response = client.post(
+        f"/plans/{kili.id}/altitude/{checklist.items[0].key}",
+        data={"ticked": "on"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert b'id="altitude"' in response.data
+    assert f"1/{checklist.total} done".encode() in response.data

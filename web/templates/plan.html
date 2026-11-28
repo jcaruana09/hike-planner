@@ -139,6 +139,8 @@
 
 {% include "_training.html" %}
 
+{% if checklist %}{% with plan_id=plan.id %}{% include "_altitude.html" %}{% endwith %}{% endif %}
+
 <details class="collapse collapse-arrow bg-base-100 shadow">
   <summary class="collapse-title font-semibold">Edit plan</summary>
   <div class="collapse-content">

@@ -158,6 +158,7 @@ def create_app(planner: Planner | None = None) -> Flask:
             plan=planner.get_plan(plan_id),
             profile=profile,
             training=planner.get_training_plan(plan_id),
+            checklist=planner.altitude_checklist(plan_id),
         )
 
     @app.post("/plans/<int:plan_id>/edit")
@@ -219,6 +220,15 @@ def create_app(planner: Planner | None = None) -> Flask:
             plan_id, int(_float_field("week_number")), _optional_fitness_field("fitness")
         )
         return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
+
+    # --- Altitude reminders ------------------------------------------------
+
+    @app.post("/plans/<int:plan_id>/altitude/<key>")
+    def tick_altitude(plan_id: int, key: str) -> str:
+        planner.tick_altitude_item(plan_id, key, request.form.get("ticked") == "on")
+        return render_template(
+            "_altitude.html", checklist=planner.altitude_checklist(plan_id), plan_id=plan_id
+        )
 
     # --- Stages ------------------------------------------------------------
 

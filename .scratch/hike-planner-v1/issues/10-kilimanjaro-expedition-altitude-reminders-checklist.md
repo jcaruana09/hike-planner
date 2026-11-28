@@ -4,9 +4,9 @@
 
 **Blocked by:** 01 (Walking skeleton: Plan with manual Stages and Naismith totals)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Expedition Plans show an altitude reminders checklist; other types do not
-- [ ] Checklist items can be ticked and unticked, and ticks persist
-- [ ] The checklist carries the guidance-not-medical-advice note
-- [ ] Planner-service tests cover the checklist and ticking
+- [x] Expedition Plans show an altitude reminders checklist; other types do not
+- [x] Checklist items can be ticked and unticked, and ticks persist
+- [x] The checklist carries the guidance-not-medical-advice note
+- [x] Planner-service tests cover the checklist and ticking
