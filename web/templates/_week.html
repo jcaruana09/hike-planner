@@ -15,6 +15,10 @@
     {% if week.kind != 'build' %}
     <span class="badge badge-sm {{ 'badge-info' if week.kind == 'deload' else 'badge-accent' }}">{{ week.kind|capitalize }}</span>
     {% endif %}
+    {% if week.edited %}<span class="badge badge-sm badge-warning">Edited</span>{% endif %}
+    <button class="btn btn-ghost btn-xs ml-auto"
+            hx-get="{{ url_for('edit_week_form', plan_id=plan_id, week_id=week.id) }}"
+            hx-target="#week-{{ week.id }}" hx-swap="outerHTML">Edit</button>
   </div>
   <ul class="space-y-1">
     {% for s in week.sessions %}

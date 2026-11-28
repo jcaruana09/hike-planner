@@ -34,6 +34,22 @@
 
     {% if training %}
     {% with oob=False %}{% include "_training_progress.html" %}{% endwith %}
+    <form class="flex flex-wrap items-end gap-3" method="post" action="{{ url_for('regenerate_training', plan_id=plan.id) }}"
+          onsubmit="return confirm('Rebuild unedited weeks from this week onward? Ticks on those weeks will be cleared.')">
+      <label class="form-control">
+        <span class="label-text">Restart progression from week</span>
+        <input class="input input-bordered input-sm w-24" type="number" name="week_number" min="1" max="{{ training.weeks|length }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">at fitness</span>
+        <select class="select select-bordered select-sm" name="fitness">
+          <option value="">Plan's level ({{ training.fitness.label }})</option>
+          {% for f in fitness_levels %}<option value="{{ f.value }}">{{ f.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-sm btn-outline">Regenerate</button>
+      <span class="text-xs text-base-content/60">For getting back on track after illness or a break. Edited weeks are kept.</span>
+    </form>
     <div class="alert text-sm">ℹ {{ training.disclaimer }}</div>
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {% for week in training.weeks %}

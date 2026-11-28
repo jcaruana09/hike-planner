@@ -7,8 +7,16 @@ from typing import NoReturn
 from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
-from core import FitnessLevel, InvalidGpx, PlanNotFound, PlanType, Planner
-from core.planner import SessionNotFound, StageNotFound
+from core import (
+    FitnessLevel,
+    InvalidGpx,
+    PlanNotFound,
+    PlanType,
+    Planner,
+    SessionEdit,
+    SessionType,
+)
+from core.planner import SessionNotFound, StageNotFound, WeekNotFound, WeekView
 
 
 def format_hours(hours: float) -> str:
@@ -62,6 +70,32 @@ def _optional_fitness_field(name: str) -> FitnessLevel | None:
         _bad_request()
 
 
+def _session_edits() -> list[SessionEdit]:
+    """Parse the week editor's numbered rows; blank or removed rows are dropped."""
+    edits = []
+    for i in range(int(_float_field("rows"))):
+        raw_type = request.form.get(f"type-{i}", "").strip()
+        if not raw_type or request.form.get(f"remove-{i}") == "on":
+            continue
+        try:
+            session_type = SessionType(raw_type)
+        except ValueError:
+            _bad_request()
+        minutes = _optional_int_field(f"minutes-{i}")
+        session_id = _optional_int_field(f"id-{i}")
+        edits.append(
+            SessionEdit(
+                type=session_type,
+                minutes=minutes,
+                hours=_optional_float_field(f"hours-{i}"),
+                pack_kg=_optional_float_field(f"pack_kg-{i}"),
+                note=request.form.get(f"note-{i}", "").strip() or None,
+                id=session_id,
+            )
+        )
+    return edits
+
+
 def _uploaded_file(name: str) -> bytes:
     upload = request.files.get(name)
     if upload is None or not upload.filename:
@@ -85,6 +119,7 @@ def create_app(planner: Planner | None = None) -> Flask:
     @app.errorhandler(PlanNotFound)
     @app.errorhandler(StageNotFound)
     @app.errorhandler(SessionNotFound)
+    @app.errorhandler(WeekNotFound)
     def not_found(_: LookupError) -> tuple[str, int]:
         return render_template("not_found.html"), 404
 
@@ -147,13 +182,43 @@ def create_app(planner: Planner | None = None) -> Flask:
             planner.set_plan_fitness(plan_id, _optional_fitness_field("fitness_override"))
         return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
 
-    @app.post("/plans/<int:plan_id>/sessions/<int:session_id>/tick")
-    def tick_session(plan_id: int, session_id: int) -> str:
-        week = planner.tick_session(session_id, request.form.get("ticked") == "on")
+    def week_fragment(plan_id: int, week: WeekView) -> str:
+        """A week card plus the out-of-band overall progress, for HTMX swaps."""
         training = planner.get_training_plan(plan_id)
         return render_template("_week.html", week=week, plan_id=plan_id) + render_template(
             "_training_progress.html", training=training, oob=True
         )
+
+    @app.post("/plans/<int:plan_id>/sessions/<int:session_id>/tick")
+    def tick_session(plan_id: int, session_id: int) -> str:
+        week = planner.tick_session(session_id, request.form.get("ticked") == "on")
+        return week_fragment(plan_id, week)
+
+    @app.get("/plans/<int:plan_id>/weeks/<int:week_id>")
+    def week_card(plan_id: int, week_id: int) -> str:
+        return render_template("_week.html", week=planner.get_week(week_id), plan_id=plan_id)
+
+    @app.get("/plans/<int:plan_id>/weeks/<int:week_id>/edit")
+    def edit_week_form(plan_id: int, week_id: int) -> str:
+        return render_template(
+            "_week_edit.html",
+            week=planner.get_week(week_id),
+            plan_id=plan_id,
+            session_types=list(SessionType),
+            blank_rows=2,
+        )
+
+    @app.post("/plans/<int:plan_id>/weeks/<int:week_id>")
+    def save_week(plan_id: int, week_id: int) -> str:
+        week = planner.update_week(week_id, _session_edits())
+        return week_fragment(plan_id, week)
+
+    @app.post("/plans/<int:plan_id>/training/regenerate")
+    def regenerate_training(plan_id: int) -> Response:
+        planner.regenerate_from(
+            plan_id, int(_float_field("week_number")), _optional_fitness_field("fitness")
+        )
+        return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
 
     # --- Stages ------------------------------------------------------------
 

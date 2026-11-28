@@ -40,3 +40,10 @@ def test_unticking_a_session_reverses_the_count(planner: Planner) -> None:
 
     assert (updated.number, updated.completed) == (4, 0)
     assert training(planner, plan.id).completed == 0
+
+
+def test_a_single_week_can_be_fetched_by_id(planner: Planner) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    week = training(planner, plan.id).weeks[3]
+
+    assert planner.get_week(week.id) == week

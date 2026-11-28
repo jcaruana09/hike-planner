@@ -56,6 +56,18 @@ class SessionSpec:
 
 
 @dataclass(frozen=True)
+class SessionEdit:
+    """A session as the user wants it in an edited week. `id` keeps an existing session."""
+
+    type: SessionType
+    minutes: int | None = None
+    hours: float | None = None
+    pack_kg: float | None = None
+    note: str | None = None
+    id: int | None = None
+
+
+@dataclass(frozen=True)
 class WeekSpec:
     kind: str
     """'build', 'deload' or 'taper'."""

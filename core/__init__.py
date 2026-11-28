@@ -3,7 +3,7 @@
 from core.gpx import InvalidGpx
 from core.models import PlanType
 from core.planner import PlanNotFound, Planner, PlanSummary, StageNotFound
-from core.training import FitnessLevel, SessionType
+from core.training import FitnessLevel, SessionEdit, SessionType
 
 __all__ = [
     "FitnessLevel",
@@ -12,6 +12,7 @@ __all__ = [
     "PlanType",
     "Planner",
     "PlanSummary",
+    "SessionEdit",
     "SessionType",
     "StageNotFound",
 ]

@@ -20,7 +20,14 @@ from core.models import (
     TrainingSession,
     TrainingWeek,
 )
-from core.training import DISCLAIMER, FitnessLevel, SessionType, generate_weeks
+from core.training import (
+    DISCLAIMER,
+    FitnessLevel,
+    SessionEdit,
+    SessionType,
+    WeekSpec,
+    generate_weeks,
+)
 from core.naismith import naismith_hours
 
 
@@ -33,6 +40,10 @@ class StageNotFound(LookupError):
 
 
 class SessionNotFound(LookupError):
+    pass
+
+
+class WeekNotFound(LookupError):
     pass
 
 
@@ -110,6 +121,7 @@ class WeekView:
     starts_on: date
     ends_on: date
     kind: str
+    edited: bool
     sessions: list[SessionView]
     completed: int
     total: int
@@ -224,6 +236,53 @@ class Planner:
                 total=sum(w.total for w in weeks),
                 disclaimer=DISCLAIMER,
             )
+
+    def get_week(self, week_id: int) -> WeekView:
+        with self._sessions() as s:
+            week = _load_week(s, week_id)
+            return _week_view(week, week.plan.weeks.index(week) + 1)
+
+    def update_week(self, week_id: int, sessions: list[SessionEdit]) -> WeekView:
+        """Replace one week's sessions and mark it edited. Sessions passed with an id keep
+        their tick; sessions left out are removed."""
+        with self._sessions.begin() as s:
+            week = _load_week(s, week_id)
+            existing = {x.id: x for x in week.sessions}
+            kept: list[TrainingSession] = []
+            for position, edit in enumerate(sessions):
+                session = existing.get(edit.id) if edit.id is not None else None
+                if session is None:
+                    session = TrainingSession(ticked=False)
+                session.position = position
+                session.type = edit.type
+                session.minutes = edit.minutes
+                session.hours = edit.hours
+                session.pack_kg = edit.pack_kg
+                session.note = edit.note or None
+                kept.append(session)
+            week.sessions = kept
+            week.edited = True
+            s.flush()
+            return _week_view(week, week.plan.weeks.index(week) + 1)
+
+    def regenerate_from(
+        self, plan_id: int, week_number: int, fitness: FitnessLevel | None = None
+    ) -> None:
+        """Restart progression at week N (1-based), e.g. after illness or a break.
+
+        Weeks N..end are rebuilt as a fresh plan of that many weeks, starting from the
+        given fitness level (default: the plan's). Edited weeks keep their sessions, and
+        weeks before N are untouched.
+        """
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            if not 1 <= week_number <= len(plan.weeks):
+                raise ValueError(f"week must be between 1 and {len(plan.weeks)}")
+            remaining = plan.weeks[week_number - 1 :]
+            specs = generate_weeks(len(remaining), fitness or _fitness(s, plan))
+            for week, spec in zip(remaining, specs):
+                if not week.edited:
+                    _fill_week(week, spec)
 
     def tick_session(self, session_id: int, ticked: bool) -> WeekView:
         """Tick or untick a training session; returns its updated week."""
@@ -399,6 +458,13 @@ def _training_length(plan: Plan) -> int:
     return DEFAULT_TRAINING_WEEKS[plan.type]
 
 
+def _load_week(s: Session, week_id: int) -> TrainingWeek:
+    week = s.get(TrainingWeek, week_id)
+    if week is None:
+        raise WeekNotFound(week_id)
+    return week
+
+
 def _load_session(s: Session, session_id: int) -> TrainingSession:
     session = s.get(TrainingSession, session_id)
     if session is None:
@@ -425,6 +491,7 @@ def _week_view(week: TrainingWeek, number: int) -> WeekView:
         starts_on=week.starts_on,
         ends_on=week.starts_on + timedelta(days=6),
         kind=week.kind,
+        edited=week.edited,
         sessions=sessions,
         completed=sum(x.ticked for x in sessions),
         total=len(sessions),
@@ -445,22 +512,25 @@ def _sync_training(plan: Plan, fitness: FitnessLevel) -> None:
     length = _training_length(plan)
     first_week = plan.start_date - timedelta(weeks=length)
     for i, spec in enumerate(generate_weeks(length, fitness)):
-        plan.weeks.append(
-            TrainingWeek(
-                starts_on=first_week + timedelta(weeks=i),
-                kind=spec.kind,
-                sessions=[
-                    TrainingSession(
-                        position=p,
-                        type=x.type,
-                        minutes=x.minutes,
-                        hours=x.hours,
-                        pack_kg=x.pack_kg,
-                    )
-                    for p, x in enumerate(spec.sessions)
-                ],
-            )
+        week = TrainingWeek(starts_on=first_week + timedelta(weeks=i))
+        _fill_week(week, spec)
+        plan.weeks.append(week)
+
+
+def _fill_week(week: TrainingWeek, spec: WeekSpec) -> None:
+    """Replace a week's sessions with freshly generated ones."""
+    week.kind = spec.kind
+    week.sessions = [
+        TrainingSession(
+            position=p,
+            type=x.type,
+            minutes=x.minutes,
+            hours=x.hours,
+            pack_kg=x.pack_kg,
+            ticked=False,
         )
+        for p, x in enumerate(spec.sessions)
+    ]
 
 
 def _renumber(stages: list[Stage]) -> None:

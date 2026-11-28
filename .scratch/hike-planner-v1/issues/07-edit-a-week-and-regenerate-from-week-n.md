@@ -4,10 +4,10 @@
 
 **Blocked by:** 05 (Generate a training plan)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A week's sessions, volumes and notes can be edited without affecting other weeks
-- [ ] Edited weeks are flagged and visibly marked "edited"
-- [ ] Regenerating from week N rebuilds unedited weeks ≥ N with the generation rules
-- [ ] Regeneration leaves edited weeks and weeks before N unchanged
-- [ ] Planner-service tests cover editing and regeneration with edited weeks preserved
+- [x] A week's sessions, volumes and notes can be edited without affecting other weeks
+- [x] Edited weeks are flagged and visibly marked "edited"
+- [x] Regenerating from week N rebuilds unedited weeks ≥ N with the generation rules
+- [x] Regeneration leaves edited weeks and weeks before N unchanged
+- [x] Planner-service tests cover editing and regeneration with edited weeks preserved

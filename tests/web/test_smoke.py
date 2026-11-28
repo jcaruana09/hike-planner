@@ -188,3 +188,49 @@ def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planne
     assert b"1/5" in response.data
     assert b"<html" not in response.data
     assert b'id="training-progress"' in response.data
+
+
+def test_week_edit_form_saves_sessions_and_returns_edited_week(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    training = planner.get_training_plan(plan.id)
+    assert training is not None
+    week = training.weeks[0]
+
+    form = client.get(f"/plans/{plan.id}/weeks/{week.id}/edit", headers={"HX-Request": "true"})
+    assert form.status_code == 200
+    assert b"<form" in form.data
+
+    response = client.post(
+        f"/plans/{plan.id}/weeks/{week.id}",
+        data={
+            "rows": "3",
+            "id-0": str(week.sessions[0].id), "type-0": "strength",
+            "type-1": "cardio", "minutes-1": "40", "note-1": "Hills",
+            "id-2": str(week.sessions[1].id), "type-2": "cardio", "minutes-2": "45", "remove-2": "on",
+        },
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert b"Edited" in response.data
+    updated = planner.get_training_plan(plan.id)
+    assert updated is not None
+    assert [(s.type.value, s.minutes, s.note) for s in updated.weeks[0].sessions] == [
+        ("strength", None, None),
+        ("cardio", 40, "Hills"),
+    ]
+
+
+def test_regenerate_form_restarts_from_the_given_week(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+
+    response = client.post(
+        f"/plans/{plan.id}/training/regenerate", data={"week_number": "9", "fitness": "beginner"}
+    )
+
+    assert response.status_code == 302
+    training = planner.get_training_plan(plan.id)
+    assert training is not None
+    assert [s.minutes for s in training.weeks[8].sessions] == [None, 30, 30]

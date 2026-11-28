@@ -91,6 +91,7 @@ class TrainingWeek(Base):
     plan_id: Mapped[int] = mapped_column(ForeignKey("plan.id"))
     starts_on: Mapped[date]
     kind: Mapped[str] = mapped_column(default="build")
+    edited: Mapped[bool] = mapped_column(default=False)
     plan: Mapped[Plan] = relationship(back_populates="weeks")
     sessions: Mapped[list["TrainingSession"]] = relationship(
         back_populates="week", order_by="TrainingSession.position", cascade="all, delete-orphan"
