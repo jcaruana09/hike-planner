@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ plan.name }} · Hike Planner{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-baseline gap-3">
+  <h1 class="text-3xl font-bold">{{ plan.name }}</h1>
+  <span class="badge badge-primary">{{ plan.type.label }}</span>
+  <span class="text-base-content/70">Starts {{ plan.start_date.strftime('%a %d %b %Y') }}</span>
+</div>
+
+<div class="stats stats-vertical w-full bg-base-100 shadow sm:stats-horizontal">
+  <div class="stat"><div class="stat-title">Distance</div><div class="stat-value text-2xl">{{ plan.totals.distance_km|num }} km</div></div>
+  <div class="stat"><div class="stat-title">Ascent</div><div class="stat-value text-2xl">{{ plan.totals.ascent_m|num }} m</div></div>
+  <div class="stat"><div class="stat-title">Time</div><div class="stat-value text-2xl">{{ plan.totals.time_hours|hours }}</div></div>
+  <div class="stat"><div class="stat-title">Days</div><div class="stat-value text-2xl">{{ plan.totals.days }}</div></div>
+</div>
+
+<section class="card bg-base-100 shadow">
+  <div class="card-body">
+    <h2 class="card-title">Stages</h2>
+    {% if plan.stages %}
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Day</th><th>Distance</th><th>Ascent</th><th>Time</th></tr></thead>
+        <tbody>
+          {% for stage in plan.stages %}
+          <tr>
+            <td>{{ stage.number }}</td>
+            <td>{{ stage.distance_km|num }} km</td>
+            <td>{{ stage.ascent_m|num }} m</td>
+            <td>{{ stage.time_hours|hours }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-base-content/70">No stages yet.</p>
+    {% endif %}
+
+    <form class="mt-4 flex flex-wrap items-end gap-3" method="post" action="{{ url_for('add_stage', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Distance (km)</span>
+        <input class="input input-bordered w-36" type="number" name="distance_km" step="0.1" min="0" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Ascent (m)</span>
+        <input class="input input-bordered w-36" type="number" name="ascent_m" step="1" min="0" required>
+      </label>
+      <button class="btn btn-primary">Add stage</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

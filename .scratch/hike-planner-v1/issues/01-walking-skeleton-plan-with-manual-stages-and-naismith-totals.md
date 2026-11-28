@@ -6,13 +6,13 @@ As a hiker I can create a Plan (name, type: Munro / UK trail / thru-hike / exped
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Project runs locally with Flask; `core` has no Flask imports
-- [ ] A Plan can be created with name, type and start date, and appears in the Plan list
-- [ ] Manual-entry Stages can be added to a Plan in order
-- [ ] Plan page shows per-Stage and total distance (km), ascent (m), Naismith time and number of days
-- [ ] Naismith time applies the personal default pace factor, which the user can set
-- [ ] Planner-service pytest tests run against in-memory SQLite through its public interface only
-- [ ] A Flask test-client smoke test confirms the Plan list and Plan pages render
-- [ ] Pages are styled with Tailwind + DaisyUI
+- [x] Project runs locally with Flask; `core` has no Flask imports
+- [x] A Plan can be created with name, type and start date, and appears in the Plan list
+- [x] Manual-entry Stages can be added to a Plan in order
+- [x] Plan page shows per-Stage and total distance (km), ascent (m), Naismith time and number of days
+- [x] Naismith time applies the personal default pace factor, which the user can set
+- [x] Planner-service pytest tests run against in-memory SQLite through its public interface only
+- [x] A Flask test-client smoke test confirms the Plan list and Plan pages render
+- [x] Pages are styled with Tailwind + DaisyUI
