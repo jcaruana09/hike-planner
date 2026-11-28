@@ -23,12 +23,25 @@
   <ul class="space-y-1">
     {% for s in week.sessions %}
     <li>
-      <label class="flex cursor-pointer items-start gap-2 text-sm">
+      <label class="flex items-start gap-2 text-sm {{ 'cursor-pointer' if s.id is not none else '' }}">
+        {% if s.id is not none %}
         <input type="checkbox" class="checkbox checkbox-sm checkbox-success mt-0.5" name="ticked"
                {% if s.ticked %}checked{% endif %}
                hx-post="{{ url_for('tick_session', plan_id=plan_id, session_id=s.id) }}"
                hx-target="#week-{{ week.id }}" hx-swap="outerHTML">
-        <span class="{{ 'line-through text-base-content/50' if s.ticked else '' }}">{{ session_label(s) }}{% if s.note %}<span class="block text-xs text-base-content/60">{{ s.note }}</span>{% endif %}</span>
+        {% else %}
+        <input type="checkbox" class="checkbox checkbox-sm checkbox-success mt-0.5" {% if s.ticked %}checked{% endif %} disabled
+               title="Ticked automatically once the hike is done">
+        {% endif %}
+        <span class="{{ 'line-through text-base-content/50' if s.ticked else '' }}">
+          {%- if s.linked_plan -%}
+          {{ s.type.label }} · <a class="link link-primary" href="{{ url_for('plan_page', plan_id=s.linked_plan.id) }}">{{ s.linked_plan.name }}</a>
+          <span class="text-xs text-base-content/60">({{ s.linked_plan.start_date.strftime('%a %d %b') }})</span>
+          {%- else -%}
+          {{ session_label(s) }}
+          {%- endif -%}
+          {% if s.note %}<span class="block text-xs text-base-content/60">{{ s.note }}</span>{% endif %}
+        </span>
       </label>
     </li>
     {% endfor %}

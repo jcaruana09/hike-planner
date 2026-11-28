@@ -234,3 +234,18 @@ def test_regenerate_form_restarts_from_the_given_week(client: FlaskClient, plann
     training = planner.get_training_plan(plan.id)
     assert training is not None
     assert [s.minutes for s in training.weeks[8].sessions] == [None, 30, 30]
+
+
+def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from core import FitnessLevel
+
+    planner.set_default_fitness(FitnessLevel.BEGINNER)  # overlap adds a session without an id
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.get(f"/plans/{kili.id}")
+
+    assert response.status_code == 200
+    assert b"Ben Nevis" in response.data

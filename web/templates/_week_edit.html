@@ -24,9 +24,10 @@
     <h3 class="font-semibold">Edit week {{ week.number }}</h3>
     <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
   </div>
-  <input type="hidden" name="rows" value="{{ week.sessions|length + blank_rows }}">
-  {% for s in week.sessions %}{{ session_row(loop.index0, s) }}{% endfor %}
-  {% for n in range(blank_rows) %}{{ session_row(week.sessions|length + n) }}{% endfor %}
+  {% set stored = week.sessions|rejectattr('id', 'none')|list %}
+  <input type="hidden" name="rows" value="{{ stored|length + blank_rows }}">
+  {% for s in stored %}{{ session_row(loop.index0, s) }}{% endfor %}
+  {% for n in range(blank_rows) %}{{ session_row(stored|length + n) }}{% endfor %}
   <p class="text-xs text-base-content/60">Changes apply to this week only. Regenerating later weeks won't overwrite it.</p>
   <div class="flex gap-2">
     <button class="btn btn-primary btn-xs">Save week</button>

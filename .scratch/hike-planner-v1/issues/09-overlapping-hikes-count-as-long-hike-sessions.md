@@ -4,10 +4,10 @@
 
 **Blocked by:** 06 (Tick sessions with HTMX, plus completion counts)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Another Plan falling inside a training window becomes that week's long-hike session
-- [ ] The session links to, or names, the overlapping Plan
-- [ ] The session is auto-ticked once the overlapping hike's date has passed and counts towards completion
-- [ ] Adding, moving or deleting the other Plan updates the session to match
-- [ ] Planner-service tests cover overlap detection and auto-ticking
+- [x] Another Plan falling inside a training window becomes that week's long-hike session
+- [x] The session links to, or names, the overlapping Plan
+- [x] The session is auto-ticked once the overlapping hike's date has passed and counts towards completion
+- [x] Adding, moving or deleting the other Plan updates the session to match
+- [x] Planner-service tests cover overlap detection and auto-ticking

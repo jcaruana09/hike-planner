@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from sqlalchemy import Engine, create_engine, select
@@ -106,13 +106,16 @@ class PlanDetail:
 
 @dataclass(frozen=True)
 class SessionView:
-    id: int
+    id: int | None
+    """None for a session that only exists because another hike falls in this week."""
     type: SessionType
     minutes: int | None
     hours: float | None
     pack_kg: float | None
     note: str | None
     ticked: bool
+    linked_plan: PlanSummary | None = None
+    """Another of the user's hikes that this long-hike session stands for."""
 
 
 @dataclass(frozen=True)
@@ -138,6 +141,12 @@ class TrainingPlanView:
     completed: int
     total: int
     disclaimer: str
+
+
+@dataclass(frozen=True)
+class OtherHike:
+    plan: PlanSummary
+    done: bool
 
 
 class Planner:
@@ -225,7 +234,8 @@ class Planner:
             plan = _load_plan(s, plan_id)
             if not plan.training_enabled:
                 return None
-            weeks = [_week_view(w, n) for n, w in enumerate(plan.weeks, 1)]
+            hikes = self._other_hikes(s, plan)
+            weeks = [_week_view(w, n, hikes) for n, w in enumerate(plan.weeks, 1)]
             return TrainingPlanView(
                 length_weeks=_training_length(plan),
                 length_override=plan.training_weeks_override,
@@ -240,7 +250,7 @@ class Planner:
     def get_week(self, week_id: int) -> WeekView:
         with self._sessions() as s:
             week = _load_week(s, week_id)
-            return _week_view(week, week.plan.weeks.index(week) + 1)
+            return self._single_week_view(s, week)
 
     def update_week(self, week_id: int, sessions: list[SessionEdit]) -> WeekView:
         """Replace one week's sessions and mark it edited. Sessions passed with an id keep
@@ -263,7 +273,7 @@ class Planner:
             week.sessions = kept
             week.edited = True
             s.flush()
-            return _week_view(week, week.plan.weeks.index(week) + 1)
+            return self._single_week_view(s, week)
 
     def regenerate_from(
         self, plan_id: int, week_number: int, fitness: FitnessLevel | None = None
@@ -290,7 +300,7 @@ class Planner:
             session = _load_session(s, session_id)
             session.ticked = ticked
             week = session.week
-            return _week_view(week, week.plan.weeks.index(week) + 1)
+            return self._single_week_view(s, week)
 
     def set_training_enabled(self, plan_id: int, enabled: bool) -> None:
         with self._sessions.begin() as s:
@@ -313,6 +323,26 @@ class Planner:
             plan = _load_plan(s, plan_id)
             plan.fitness_override = fitness
             _sync_training(plan, _fitness(s, plan), self._today())
+
+    def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
+        number = week.plan.weeks.index(week) + 1
+        return _week_view(week, number, self._other_hikes(s, week.plan))
+
+    def _other_hikes(self, s: Session, plan: Plan) -> list[OtherHike]:
+        """The user's other hikes that start inside this plan's training weeks."""
+        if not plan.weeks:
+            return []
+        window_start = plan.weeks[0].starts_on
+        window_end = plan.weeks[-1].starts_on + timedelta(days=6)
+        others = s.scalars(
+            select(Plan)
+            .where(Plan.id != plan.id, Plan.start_date.between(window_start, window_end))
+            .order_by(Plan.start_date, Plan.id)
+        )
+        today = self._today()
+        return [
+            OtherHike(_summary(o), done=_last_day(o) < today) for o in others
+        ]
 
     # --- Stages ----------------------------------------------------------
 
@@ -472,7 +502,12 @@ def _load_session(s: Session, session_id: int) -> TrainingSession:
     return session
 
 
-def _week_view(week: TrainingWeek, number: int) -> WeekView:
+def _last_day(plan: Plan) -> date:
+    return plan.start_date + timedelta(days=max(1, len(plan.stages)) - 1)
+
+
+def _week_view(week: TrainingWeek, number: int, other_hikes: list[OtherHike]) -> WeekView:
+    ends_on = week.starts_on + timedelta(days=6)
     sessions = [
         SessionView(
             id=x.id,
@@ -485,11 +520,38 @@ def _week_view(week: TrainingWeek, number: int) -> WeekView:
         )
         for x in week.sessions
     ]
+    for hike in other_hikes:
+        if not week.starts_on <= hike.plan.start_date <= ends_on:
+            continue
+        slot = next(
+            (
+                i
+                for i, x in enumerate(sessions)
+                if x.type == SessionType.LONG_HIKE and x.linked_plan is None
+            ),
+            None,
+        )
+        if slot is None:
+            sessions.append(
+                SessionView(
+                    id=None,
+                    type=SessionType.LONG_HIKE,
+                    minutes=None,
+                    hours=None,
+                    pack_kg=None,
+                    note=None,
+                    ticked=hike.done,
+                    linked_plan=hike.plan,
+                )
+            )
+        else:
+            x = sessions[slot]
+            sessions[slot] = replace(x, ticked=x.ticked or hike.done, linked_plan=hike.plan)
     return WeekView(
         id=week.id,
         number=number,
         starts_on=week.starts_on,
-        ends_on=week.starts_on + timedelta(days=6),
+        ends_on=ends_on,
         kind=week.kind,
         edited=week.edited,
         sessions=sessions,
