@@ -103,6 +103,10 @@ class PlanDetail:
     pace_factor_override: float | None
     stages: list[StageView]
     totals: Totals
+    days_to_go: int
+    """Days until the start date; zero or less once the hike is underway or over."""
+    completed: bool
+    """A Completed plan: its last day is before today."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,8 @@ class WeekView:
     ends_on: date
     kind: str
     edited: bool
+    current: bool
+    """Today falls inside this Week."""
     sessions: list[SessionView]
     completed: int
     total: int
@@ -171,6 +177,8 @@ class TrainingProgress:
     length_weeks: int
     starts_on: date
     """The first Week's start date."""
+    starts_in_days: int
+    """Days until the first Week starts; zero or less once training is underway."""
     next_week: WeekView | None
     """The first Week with an unticked Session, if any."""
 
@@ -246,7 +254,7 @@ class Planner:
         return cls(create_engine(url), today)
 
     def today(self) -> date:
-        """The Planner's clock, so callers count days the same way it does."""
+        """The Planner's clock, e.g. for picking this year's Summit board."""
         return self._today()
 
     # --- Settings --------------------------------------------------------
@@ -307,10 +315,10 @@ class Planner:
                     UpcomingPlan(
                         plan=_summary(plan),
                         totals=detail.totals,
-                        days_to_go=(plan.start_date - today).days,
+                        days_to_go=detail.days_to_go,
                         stage_ascents=[st.ascent_m for st in detail.stages],
                         profile=_profile(plan),
-                        training=_progress(self._schedule_view(s, plan)),
+                        training=_progress(self._schedule_view(s, plan), today),
                     )
                 )
             return result
@@ -632,6 +640,8 @@ class Planner:
             pace_factor_override=plan.pace_factor_override,
             stages=stages,
             totals=totals,
+            days_to_go=(plan.start_date - self._today()).days,
+            completed=is_completed(plan, self._today()),
         )
 
 
@@ -690,7 +700,7 @@ def _profile(plan: Plan) -> list[ProfileSegment]:
     return segments
 
 
-def _progress(view: TrainingScheduleView | None) -> TrainingProgress | None:
+def _progress(view: TrainingScheduleView | None, today: date) -> TrainingProgress | None:
     if view is None or not view.weeks:
         return None
     return TrainingProgress(
@@ -698,6 +708,7 @@ def _progress(view: TrainingScheduleView | None) -> TrainingProgress | None:
         total=view.total,
         length_weeks=view.length_weeks,
         starts_on=view.weeks[0].starts_on,
+        starts_in_days=(view.weeks[0].starts_on - today).days,
         next_week=next((w for w in view.weeks if w.completed < w.total), None),
     )
 
@@ -785,6 +796,7 @@ def _week_view(
         ends_on=ends_on,
         kind=week.kind,
         edited=week.edited,
+        current=week.starts_on <= today <= ends_on,
         sessions=sessions,
         completed=sum(x.ticked for x in sessions),
         total=len(sessions),

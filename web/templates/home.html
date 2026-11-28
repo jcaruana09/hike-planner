@@ -46,7 +46,7 @@
         <div class="flex h-44 items-end gap-1.5">
           {% for b in chart %}
           <div class="flex h-full flex-1 flex-col items-center justify-end gap-1" title="{{ b.label }}: {{ b.value|num }} km">
-            <div class="w-full rounded-t-md bg-primary-content/80" style="height: {{ [b.pct, 2]|max }}%"></div>
+            <div class="w-full rounded-t-md bg-primary-content/80" style="height: {{ b.pct }}%"></div>
             <span class="text-[10px] opacity-70">{{ b.label }}</span>
           </div>
           {% endfor %}
@@ -74,7 +74,7 @@
             <p class="tabular text-4xl font-extrabold text-primary">{{ p.days_to_go }}</p>
             <p class="text-xs uppercase tracking-wider text-base-content/60">day{{ 's' if p.days_to_go != 1 }} to go</p>
             {% else %}
-            <p class="text-2xl font-extrabold text-primary">{{ 'Today' if p.days_to_go == 0 else 'Underway' }}</p>
+            <p class="text-2xl font-extrabold text-primary">{{ ui.countdown(p.days_to_go)|capitalize }}</p>
             {% endif %}
           </div>
         </div>
@@ -91,8 +91,7 @@
             <div class="flex-1">
               <p class="font-bold">Training · {{ t.completed }}/{{ t.total }} sessions</p>
               <p class="text-sm text-base-content/70">
-                {% set starts_in = (t.starts_on - today()).days %}
-                {% if starts_in > 0 %}Starts in {{ starts_in }} day{{ 's' if starts_in != 1 }} ({{ t.starts_on.strftime('%d %b') }}){% else %}Underway{% endif %} · {{ t.length_weeks }} weeks
+                {% if t.starts_in_days > 0 %}Starts in {{ ui.plural(t.starts_in_days, 'day') }} ({{ t.starts_on.strftime('%d %b') }}){% else %}Underway{% endif %} · {{ t.length_weeks }} weeks
               </p>
             </div>
           </div>
@@ -129,7 +128,7 @@
         </div>
         <div class="min-w-0 flex-1">
           <p class="truncate font-semibold">{{ p.plan.name }}</p>
-          <p class="tabular text-xs text-base-content/60">{{ p.plan.type.label }} · {% if p.days_to_go > 0 %}in {{ p.days_to_go }} day{{ 's' if p.days_to_go != 1 }}{% elif p.days_to_go == 0 %}today{% else %}underway{% endif %}</p>
+          <p class="tabular text-xs text-base-content/60">{{ p.plan.type.label }} · {{ ui.countdown(p.days_to_go) }}</p>
           {% if p.training %}{% set tp = pct(p.training.completed, p.training.total) %}
           <progress class="progress progress-primary mt-1 h-1.5" value="{{ tp }}" max="100" title="Training {{ tp }}%"></progress>
           {% endif %}

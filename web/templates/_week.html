@@ -4,7 +4,7 @@
       <p class="text-sm text-base-content/60">{{ week.starts_on.strftime('%a %d %b') }} – {{ week.ends_on.strftime('%a %d %b %Y') }}</p>
       <h3 class="text-2xl font-extrabold">{% include "_week_title.html" %}
         {% if week.kind != 'build' %}<span class="badge badge-accent ml-2 align-middle">{{ week.kind|capitalize }}</span>{% endif %}
-        {% if week.starts_on <= today() <= week.ends_on %}<span class="badge badge-secondary ml-1 align-middle">This week</span>{% endif %}
+        {% if week.current %}<span class="badge badge-secondary ml-1 align-middle">This week</span>{% endif %}
         {% if week.edited %}<span class="badge badge-warning badge-outline ml-1 align-middle">Edited</span>{% endif %}
       </h3>
     </div>

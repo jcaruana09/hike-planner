@@ -7,9 +7,11 @@
 </a>
 {%- endmacro %}
 
-{# "N days to go" for a plan's start date, given days until it. #}
-{% macro countdown(days) -%}
-{% if days > 1 %}{{ days }} days to go{% elif days == 1 %}1 day to go{% elif days == 0 %}Starts today{% else %}Started {{ -days }} day{{ 's' if days < -1 }} ago{% endif %}
+{% macro plural(n, word) -%}{{ n }} {{ word }}{{ 's' if n != 1 }}{%- endmacro %}
+
+{# Where a plan stands: "in 60 days", "today", "underway" or "completed". #}
+{% macro countdown(days, completed=false) -%}
+{% if completed %}completed{% elif days > 0 %}in {{ plural(days, 'day') }}{% elif days == 0 %}today{% else %}underway{% endif %}
 {%- endmacro %}
 
 {% macro ring(value, size="3.5rem", thickness="5px", text_class="text-xs") -%}

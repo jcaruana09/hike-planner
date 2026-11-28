@@ -131,7 +131,6 @@ def create_app(planner: Planner | None = None) -> Flask:
     app.jinja_env.globals["plan_types"] = list(PlanType)
     app.jinja_env.globals["fitness_levels"] = list(FitnessLevel)
     app.jinja_env.globals["pct"] = present.pct
-    app.jinja_env.globals["today"] = planner.today
     app.jinja_env.globals["personal_settings"] = planner.get_settings
 
     @app.errorhandler(PlanNotFound)
@@ -164,7 +163,6 @@ def create_app(planner: Planner | None = None) -> Flask:
             plan=plan,
             training=planner.get_training_schedule(plan_id),
             checklist=planner.altitude_checklist(plan_id),
-            days_to_go=(plan.start_date - planner.today()).days,
             ascent_bars=present.ascent_bars([st.ascent_m for st in plan.stages]),
             **context,
         )

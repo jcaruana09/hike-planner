@@ -6,8 +6,7 @@
     <div>
       <h2 class="text-3xl font-extrabold">Training</h2>
       {% if training %}
-      <p class="text-base-content/70">{{ training.length_weeks }} weeks · {{ training.fitness.label }} start ·
-        {% if days_to_go > 0 %}hike in {{ days_to_go }} day{{ 's' if days_to_go != 1 }}{% elif days_to_go == 0 %}hike starts today{% else %}hike started {{ -days_to_go }} day{{ 's' if days_to_go < -1 }} ago{% endif %}</p>
+      <p class="text-base-content/70">{{ training.length_weeks }} weeks · {{ training.fitness.label }} start · hike {{ ui.countdown(plan.days_to_go, plan.completed) }}</p>
       {% endif %}
     </div>
     {% if training %}

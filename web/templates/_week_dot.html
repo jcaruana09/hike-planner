@@ -4,5 +4,5 @@
   {% if week.kind != 'build' %}<span class="k">{{ week.kind }}</span>{% endif %}
   <span class="dot"></span>
   <span class="n">{{ week.number if week.number else ('earlier' if week.earlier else 'outside plan') }}</span>
-  {% if week.starts_on <= today() <= week.ends_on %}<span class="now">now</span>{% endif %}
+  {% if week.current %}<span class="now">now</span>{% endif %}
 </button>

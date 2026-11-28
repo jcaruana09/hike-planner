@@ -365,3 +365,11 @@ def test_stage_inputs_hold_large_values_without_thousands_separators(
     page = client.get(f"/plans/{plan.id}/route").data
 
     assert b'value="1200"' in page
+
+
+def test_a_completed_plan_page_says_completed() -> None:
+    planner = Planner.in_memory(today=lambda: date(2026, 12, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2026, 8, 22))
+
+    assert b"Completed" in client.get(f"/plans/{plan.id}").data
