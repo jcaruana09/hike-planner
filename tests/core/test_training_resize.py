@@ -98,3 +98,18 @@ def test_shortening_after_training_starts_keeps_the_weeks_already_done() -> None
         date(2027, 7, 7), date(2027, 7, 14), date(2027, 7, 21), date(2027, 7, 28),
         date(2027, 8, 4), date(2027, 8, 11), date(2027, 8, 18), date(2027, 8, 25),
     ]
+
+
+def test_moving_the_hike_earlier_drops_edited_weeks_that_would_fall_after_it() -> None:
+    planner = planner_on(date(2027, 4, 1))
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.set_training_enabled(plan.id, True)
+    last_week = training(planner, plan.id).weeks[-1]  # 5 - 11 Jun
+    planner.update_week(last_week.id, [SessionEdit(SessionType.REST, note="Taper")])
+
+    planner.update_plan(plan.id, "Ben Nevis", PlanType.MUNRO, date(2027, 5, 29))
+
+    after = training(planner, plan.id)
+    assert not any(w.edited for w in after.weeks)
+    assert after.weeks[-1].ends_on == date(2027, 5, 28)
+    assert len(after.weeks) == 6

@@ -35,7 +35,7 @@
     {% if training %}
     {% with oob=False %}{% include "_training_progress.html" %}{% endwith %}
     <form class="flex flex-wrap items-end gap-3" method="post" action="{{ url_for('regenerate_training', plan_id=plan.id) }}"
-          onsubmit="return confirm('Rebuild unedited weeks from this week onward? Ticks on those weeks will be cleared.')">
+          onsubmit="return confirm('Restart progression from this week? Started, ticked and edited weeks are kept.')">
       <label class="form-control">
         <span class="label-text">Restart progression from week</span>
         <input class="input input-bordered input-sm w-24" type="number" name="week_number" min="1" max="{{ training.weeks|length }}" required>
@@ -48,7 +48,7 @@
         </select>
       </label>
       <button class="btn btn-sm btn-outline">Regenerate</button>
-      <span class="text-xs text-base-content/60">For getting back on track after illness or a break. Edited weeks are kept.</span>
+      <span class="text-xs text-base-content/60">For getting back on track after illness or a break. Started, ticked and edited weeks are kept.</span>
     </form>
     <div class="alert text-sm">ℹ {{ training.disclaimer }}</div>
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

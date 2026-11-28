@@ -297,19 +297,21 @@ class Planner:
     ) -> None:
         """Restart progression at week N (1-based), e.g. after illness or a break.
 
-        Weeks N..end are rebuilt as a fresh plan of that many weeks, starting from the
-        given fitness level (default: the plan's). Edited weeks keep their sessions, and
-        weeks before N are untouched.
+        From week N on, every week that isn't history (started, ticked or edited) is
+        rebuilt, in order, as a fresh plan of that many weeks starting from the given
+        fitness level (default: the plan's). History weeks and weeks before N are untouched.
         """
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             if not 1 <= week_number <= len(plan.weeks):
                 raise ValueError(f"week must be between 1 and {len(plan.weeks)}")
-            remaining = plan.weeks[week_number - 1 :]
-            specs = generate_weeks(len(remaining), fitness or _fitness(s, plan))
-            for week, spec in zip(remaining, specs):
-                if not week.edited:
-                    _fill_week(week, spec)
+            today = self._today()
+            replaceable = [
+                w for w in plan.weeks[week_number - 1 :] if not _is_history(w, today)
+            ]
+            specs = generate_weeks(len(replaceable), fitness or _fitness(s, plan))
+            for week, spec in zip(replaceable, specs):
+                _fill_week(week, spec)
 
     def tick_session(self, session_id: int, ticked: bool) -> WeekView:
         """Tick or untick a training session; returns its updated week."""
@@ -625,7 +627,13 @@ def _sync_training(plan: Plan, fitness: FitnessLevel, today: date) -> None:
         return
 
     fresh = not plan.weeks
-    kept = [w for w in plan.weeks if _is_history(w, today)]
+    # An edited week that would now fall on or after the hike has nothing left to train
+    # for; weeks that have started or have ticks are always kept.
+    kept = [
+        w
+        for w in plan.weeks
+        if _is_done_or_started(w, today) or (w.edited and w.starts_on < plan.start_date)
+    ]
     plan.weeks = kept
 
     length = _training_length(plan)
@@ -643,7 +651,12 @@ def _sync_training(plan: Plan, fitness: FitnessLevel, today: date) -> None:
 
 
 def _is_history(week: TrainingWeek, today: date) -> bool:
-    return week.starts_on <= today or week.edited or any(x.ticked for x in week.sessions)
+    """A week regeneration must not overwrite: started, ticked or edited."""
+    return _is_done_or_started(week, today) or week.edited
+
+
+def _is_done_or_started(week: TrainingWeek, today: date) -> bool:
+    return week.starts_on <= today or any(x.ticked for x in week.sessions)
 
 
 def _fill_week(week: TrainingWeek, spec: WeekSpec) -> None:
