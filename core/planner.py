@@ -161,12 +161,6 @@ class AltitudeChecklist:
     disclaimer: str
 
 
-@dataclass(frozen=True)
-class OtherHike:
-    plan: PlanSummary
-    done: bool
-
-
 class Planner:
     def __init__(self, engine: Engine, today: Callable[[], date] = date.today) -> None:
         """`today` is the clock used to tell past training weeks from future ones."""
@@ -208,7 +202,7 @@ class Planner:
                 Plan.training_enabled.is_(True), Plan.fitness_override.is_(None)
             )
             for plan in s.scalars(following):
-                schedule.reconcile(plan, fitness, self._today())
+                schedule.reconcile(plan, fitness, self._today(), _other_plans(s, plan))
 
     # --- Plans -----------------------------------------------------------
 
@@ -221,7 +215,7 @@ class Planner:
                 training_enabled=type in TRAINING_ON_BY_DEFAULT,
             )
             s.add(plan)
-            schedule.reconcile(plan, _fitness(s, plan), self._today())
+            schedule.reconcile(plan, _fitness(s, plan), self._today(), others=[])
             s.flush()
             return _summary(plan)
 
@@ -264,9 +258,10 @@ class Planner:
             plan = _load_plan(s, plan_id)
             if not plan.training_enabled:
                 return None
-            hikes = self._other_hikes(s, plan)
-            numbers = schedule.week_numbers(plan, self._today())
-            weeks = [_week_view(plan, w, numbers, hikes) for w in plan.weeks]
+            today = self._today()
+            others = _other_plans(s, plan)
+            numbers = schedule.week_numbers(plan, today)
+            weeks = [_week_view(plan, w, numbers, others, today) for w in plan.weeks]
             return TrainingScheduleView(
                 length_weeks=schedule.length(plan),
                 length_override=plan.training_weeks_override,
@@ -319,7 +314,11 @@ class Planner:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             schedule.regenerate_from(
-                plan, week_number, fitness or _fitness(s, plan), self._today()
+                plan,
+                week_number,
+                fitness or _fitness(s, plan),
+                self._today(),
+                _other_plans(s, plan),
             )
 
     def tick_session(self, session_id: int, ticked: bool) -> WeekView:
@@ -360,28 +359,12 @@ class Planner:
     ) -> None:
         fitness = _fitness(s, plan)
         if schedule.inputs(plan, fitness) != before:
-            schedule.reconcile(plan, fitness, self._today(), moved_by)
+            schedule.reconcile(plan, fitness, self._today(), _other_plans(s, plan), moved_by)
 
     def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
-        plan = week.plan
-        numbers = schedule.week_numbers(plan, self._today())
-        return _week_view(plan, week, numbers, self._other_hikes(s, plan))
-
-    def _other_hikes(self, s: Session, plan: Plan) -> list[OtherHike]:
-        """The user's other hikes that start inside this plan's training weeks."""
-        if not plan.weeks:
-            return []
-        window_start = plan.weeks[0].starts_on
-        window_end = plan.weeks[-1].starts_on + timedelta(days=6)
-        others = s.scalars(
-            select(Plan)
-            .where(Plan.id != plan.id, Plan.start_date.between(window_start, window_end))
-            .order_by(Plan.start_date, Plan.id)
-        )
-        today = self._today()
-        return [
-            OtherHike(_summary(o), done=_last_day(o) < today) for o in others
-        ]
+        plan, today = week.plan, self._today()
+        numbers = schedule.week_numbers(plan, today)
+        return _week_view(plan, week, numbers, _other_plans(s, plan), today)
 
     # --- Altitude reminders --------------------------------------------------
 
@@ -563,15 +546,19 @@ def _load_session(s: Session, session_id: int) -> TrainingSession:
     return session
 
 
-def _last_day(plan: Plan) -> date:
-    return plan.start_date + timedelta(days=max(1, len(plan.stages)) - 1)
+def _other_plans(s: Session, plan: Plan) -> list[Plan]:
+    """The user's other Plans, in date order: candidates for Linked hikes."""
+    return list(
+        s.scalars(select(Plan).where(Plan.id != plan.id).order_by(Plan.start_date, Plan.id))
+    )
 
 
 def _week_view(
     plan: Plan,
     week: TrainingWeek,
     numbers: dict[TrainingWeek, int],
-    other_hikes: list[OtherHike],
+    others: list[Plan],
+    today: date,
 ) -> WeekView:
     number = numbers.get(week)
     earlier = number is None and week.starts_on < schedule.first_slot_start(plan)
@@ -588,9 +575,8 @@ def _week_view(
         )
         for x in week.sessions
     ]
-    for hike in other_hikes:
-        if not week.starts_on <= hike.plan.start_date <= ends_on:
-            continue
+    for hike in schedule.linked_hikes(week, others):
+        done, linked_plan = schedule.hike_done(hike, today), _summary(hike)
         slot = next(
             (
                 i
@@ -608,13 +594,13 @@ def _week_view(
                     hours=None,
                     pack_kg=None,
                     note=None,
-                    ticked=hike.done,
-                    linked_plan=hike.plan,
+                    ticked=done,
+                    linked_plan=linked_plan,
                 )
             )
         else:
             x = sessions[slot]
-            sessions[slot] = replace(x, ticked=x.ticked or hike.done, linked_plan=hike.plan)
+            sessions[slot] = replace(x, ticked=x.ticked or done, linked_plan=linked_plan)
     return WeekView(
         id=week.id,
         number=number,

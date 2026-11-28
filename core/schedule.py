@@ -5,6 +5,7 @@ length L has L Slots counted back in whole weeks from the Plan's start date; Slo
 the seven days just before the hike. Terms follow GLOSSARY.md.
 """
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 
 from core.models import DEFAULT_TRAINING_WEEKS, Plan, TrainingSession, TrainingWeek
@@ -27,24 +28,52 @@ def inputs(plan: Plan, fitness: FitnessLevel) -> Inputs:
     return plan.training_enabled, plan.start_date, length(plan), fitness
 
 
-def is_history(week: TrainingWeek, today: date) -> bool:
-    """A Week that must survive any change: started, ticked or edited."""
-    return week.starts_on <= today or week.edited or any(x.ticked for x in week.sessions)
+def linked_hikes(week: TrainingWeek, others: Sequence[Plan]) -> list[Plan]:
+    """The other Plans whose start date falls inside this Week, in the order given."""
+    ends_on = week.starts_on + timedelta(days=6)
+    return [o for o in others if week.starts_on <= o.start_date <= ends_on]
+
+
+def hike_done(hike: Plan, today: date) -> bool:
+    """A Linked hike counts as a ticked long-hike Session once its last day is over."""
+    last_day = hike.start_date + timedelta(days=max(1, len(hike.stages)) - 1)
+    return last_day < today
+
+
+def has_ticks(week: TrainingWeek, today: date, others: Sequence[Plan]) -> bool:
+    return any(x.ticked for x in week.sessions) or any(
+        hike_done(h, today) for h in linked_hikes(week, others)
+    )
+
+
+def is_history(week: TrainingWeek, today: date, others: Sequence[Plan]) -> bool:
+    """A Week that must survive any change: started, ticked (a completed Linked hike
+    counts) or edited. `others` are the user's other Plans."""
+    return week.starts_on <= today or week.edited or has_ticks(week, today, others)
 
 
 def reconcile(
-    plan: Plan, fitness: FitnessLevel, today: date, moved_by: timedelta = timedelta(0)
+    plan: Plan,
+    fitness: FitnessLevel,
+    today: date,
+    others: Sequence[Plan],
+    moved_by: timedelta = timedelta(0),
 ) -> None:
     """Bring a Plan's Weeks in line with its settings, keeping History weeks.
 
-    `moved_by` is how far the hike date just moved; future History weeks move with it so
-    they keep their distance from the hike. Started weeks keep their dates.
+    `others` are the user's other Plans, for Linked hikes. `moved_by` is how far the hike
+    date just moved; future History weeks move with it so they keep their distance from
+    the hike. Started weeks keep their dates.
     """
     if not plan.training_enabled:
         plan.weeks.clear()
         return
 
-    history = [w for w in plan.weeks if is_history(w, today)]
+    # Judge every Week as it stands, before any dates move.
+    history = [w for w in plan.weeks if is_history(w, today, others)]
+    ticked = {w for w in history if has_ticks(w, today, others)}
+    kept = set(history)
+    reusable = sorted((w for w in plan.weeks if w not in kept), key=lambda w: w.starts_on)
     for week in history:
         if week.starts_on > today:
             week.starts_on += moved_by
@@ -54,16 +83,9 @@ def reconcile(
     # A future History week left without a Slot keeps its dates only if it has ticks;
     # edited-only weeks have nothing worth keeping once they're outside the schedule.
     on_grid = set(claimed.values())
-    history = [
-        w
-        for w in history
-        if w in on_grid or w.starts_on <= today or any(x.ticked for x in w.sessions)
-    ]
+    history = [w for w in history if w in on_grid or w.starts_on <= today or w in ticked]
     # Reuse the existing non-History Weeks, in order, so their ids survive; Weeks are
     # only created or deleted when the number of free Slots changes.
-    reusable = sorted(
-        (w for w in plan.weeks if not is_history(w, today)), key=lambda w: w.starts_on
-    )
     weeks = list(history)
     for number, starts_on in enumerate(slots, 1):
         if number in claimed:
@@ -75,7 +97,9 @@ def reconcile(
     plan.weeks = sorted(weeks, key=lambda w: w.starts_on)
 
 
-def regenerate_from(plan: Plan, week_number: int, fitness: FitnessLevel, today: date) -> None:
+def regenerate_from(
+    plan: Plan, week_number: int, fitness: FitnessLevel, today: date, others: Sequence[Plan]
+) -> None:
     """Restart progression at Week number N: the non-History Weeks in Slots N and later
     are refilled, in order, as a fresh schedule of that many weeks. History weeks and
     Slots before N are untouched."""
@@ -86,7 +110,7 @@ def regenerate_from(plan: Plan, week_number: int, fitness: FitnessLevel, today: 
     targets = [
         by_slot[n]
         for n in range(week_number, len(slots) + 1)
-        if n in by_slot and not is_history(by_slot[n], today)
+        if n in by_slot and not is_history(by_slot[n], today, others)
     ]
     for week, spec in zip(targets, generate_weeks(len(targets), fitness)):
         _fill(week, spec)

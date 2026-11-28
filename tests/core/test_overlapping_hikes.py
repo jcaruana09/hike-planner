@@ -86,3 +86,19 @@ def test_week_without_a_long_hike_gains_one_for_the_overlapping_hike() -> None:
     assert [s.type for s in week.sessions][-1] == SessionType.LONG_HIKE
     assert len(linked(week)) == 1
     assert week.total == 4
+
+
+def test_a_week_with_a_completed_linked_hike_survives_a_re_date_and_a_regenerate() -> None:
+    planner = planner_on(date(2027, 6, 20))  # Ben Nevis is done
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    planner.create_plan("Ben Nevis", PlanType.MUNRO, BEN_NEVIS_DAY)
+    before = training(planner, kili.id).weeks[4]
+
+    planner.update_plan(
+        kili.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 4), pace_factor_override=None
+    )
+    planner.regenerate_from(kili.id, 1)
+
+    after = next(w for w in training(planner, kili.id).weeks if linked(w))
+    assert after == before
+    assert after.completed == 1

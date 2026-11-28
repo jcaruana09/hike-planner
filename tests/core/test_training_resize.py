@@ -126,7 +126,7 @@ def contiguous(weeks: list[WeekView]) -> bool:
     return all(b.starts_on - a.starts_on == timedelta(weeks=1) for a, b in zip(weeks, weeks[1:]))
 
 
-def test_moving_the_hike_a_few_days_keeps_a_full_contiguous_schedule_around_a_ticked_week() -> None:
+def test_moving_the_hike_a_few_days_around_a_ticked_week_keeps_a_full_schedule() -> None:
     planner = planner_on(date(2027, 4, 1))
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     week_eight = training(planner, plan.id).weeks[7]
