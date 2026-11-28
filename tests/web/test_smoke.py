@@ -79,3 +79,38 @@ def test_stage_controls_move_and_delete_stages(client: FlaskClient, planner: Pla
 
     assert [s.id for s in planner.get_plan(plan.id).stages] == [second]
     assert client.get(f"/plans/{plan.id}").status_code == 200
+
+
+def test_uploading_gpx_adds_a_stage_and_shows_no_elevation_warning(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from io import BytesIO
+    from pathlib import Path
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "no_elevation.gpx"
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/stages/gpx",
+        data={"gpx": (BytesIO(fixture.read_bytes()), "route.gpx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert len(planner.get_plan(plan.id).stages) == 1
+    assert b"no elevation data" in client.get(f"/plans/{plan.id}").data
+
+
+def test_uploading_an_invalid_gpx_shows_an_error(client: FlaskClient, planner: Planner) -> None:
+    from io import BytesIO
+
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/stages/gpx",
+        data={"gpx": (BytesIO(b"nope"), "route.gpx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert b"GPX" in response.data

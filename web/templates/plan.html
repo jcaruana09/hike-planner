@@ -21,24 +21,45 @@
     {% if plan.stages %}
     <div class="overflow-x-auto">
       <table class="table">
-        <thead><tr><th>Day</th><th>Distance (km)</th><th>Ascent (m)</th><th>Time</th><th></th></tr></thead>
+        <thead><tr><th>Day</th><th>Source</th><th>Distance (km)</th><th>Ascent (m)</th><th>Time</th><th></th></tr></thead>
         <tbody>
           {% for stage in plan.stages %}
           {% set base = '/plans/' ~ plan.id ~ '/stages/' ~ stage.id %}
+          {% set is_gpx = stage.source == 'gpx' %}
           <tr>
             <td class="font-medium">{{ stage.number }}</td>
+            <td><span class="badge badge-ghost badge-sm">{{ 'GPX' if is_gpx else 'Manual' }}</span></td>
+            {% if is_gpx %}
+            <td>{{ stage.distance_km|num }}</td>
+            <td>
+              {% if stage.warning %}
+              <input form="stage-{{ stage.id }}" class="input input-bordered input-warning input-sm w-24" type="number" name="ascent_m" step="1" min="0" placeholder="Ascent" required>
+              {% else %}{{ stage.ascent_m|num }}{% endif %}
+            </td>
+            {% else %}
             <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="distance_km" step="0.1" min="0" value="{{ stage.distance_km|num }}" required></td>
             <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="ascent_m" step="1" min="0" value="{{ stage.ascent_m|num }}" required></td>
+            {% endif %}
             <td>{{ stage.time_hours|hours }}</td>
             <td>
               <div class="join">
-                <form id="stage-{{ stage.id }}" method="post" action="{{ base }}/edit"><button class="btn btn-sm join-item" title="Save stage">Save</button></form>
+                {% if not is_gpx or stage.warning %}
+                <form id="stage-{{ stage.id }}" method="post" action="{{ base }}/{{ 'ascent' if is_gpx else 'edit' }}"><button class="btn btn-sm join-item" title="Save stage">Save</button></form>
+                {% endif %}
+                {% if is_gpx %}
+                <form method="post" action="{{ base }}/gpx" enctype="multipart/form-data">
+                  <label class="btn btn-sm join-item" title="Replace this stage's GPX">Replace GPX<input type="file" name="gpx" accept=".gpx" class="hidden" onchange="this.form.submit()"></label>
+                </form>
+                {% endif %}
                 <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number - 1 }}"><button class="btn btn-sm join-item" title="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
                 <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number + 1 }}"><button class="btn btn-sm join-item" title="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
                 <form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete stage {{ stage.number }}?')"><button class="btn btn-sm btn-error btn-outline join-item" title="Delete stage">✕</button></form>
               </div>
             </td>
           </tr>
+          {% if stage.warning %}
+          <tr><td colspan="6" class="pt-0"><div class="alert alert-warning py-2 text-sm">⚠ Day {{ stage.number }}: {{ stage.warning }}</div></td></tr>
+          {% endif %}
           {% endfor %}
         </tbody>
       </table>
@@ -47,7 +68,16 @@
     <p class="text-base-content/70">No stages yet.</p>
     {% endif %}
 
-    <form class="mt-4 flex flex-wrap items-end gap-3" method="post" action="{{ url_for('add_stage', plan_id=plan.id) }}">
+    <div class="divider">Add a stage</div>
+    <form class="flex flex-wrap items-end gap-3" method="post" enctype="multipart/form-data" action="{{ url_for('add_gpx_stage', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Upload GPX</span>
+        <input class="file-input file-input-bordered w-72 max-w-full" type="file" name="gpx" accept=".gpx" required>
+      </label>
+      <button class="btn btn-primary">Add from GPX</button>
+    </form>
+    <p class="text-sm text-base-content/60">…or enter it manually (e.g. from an operator itinerary):</p>
+    <form class="flex flex-wrap items-end gap-3" method="post" action="{{ url_for('add_stage', plan_id=plan.id) }}">
       <label class="form-control">
         <span class="label-text">Distance (km)</span>
         <input class="input input-bordered w-36" type="number" name="distance_km" step="0.1" min="0" required>
@@ -56,7 +86,7 @@
         <span class="label-text">Ascent (m)</span>
         <input class="input input-bordered w-36" type="number" name="ascent_m" step="1" min="0" required>
       </label>
-      <button class="btn btn-primary">Add stage</button>
+      <button class="btn btn-outline">Add manual stage</button>
     </form>
   </div>
 </section>

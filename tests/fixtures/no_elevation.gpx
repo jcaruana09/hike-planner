@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="hike-planner tests" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>fixture</name><trkseg>
+      <trkpt lat="56.00000" lon="-5.00000"></trkpt>
+      <trkpt lat="56.00900" lon="-5.00000"></trkpt>
+      <trkpt lat="56.01800" lon="-5.00000"></trkpt>
+      <trkpt lat="56.02700" lon="-5.00000"></trkpt>
+      <trkpt lat="56.03600" lon="-5.00000"></trkpt>
+      <trkpt lat="56.04500" lon="-5.00000"></trkpt>
+      <trkpt lat="56.05400" lon="-5.00000"></trkpt>
+      <trkpt lat="56.06300" lon="-5.00000"></trkpt>
+      <trkpt lat="56.07200" lon="-5.00000"></trkpt>
+      <trkpt lat="56.08100" lon="-5.00000"></trkpt>
+      <trkpt lat="56.09000" lon="-5.00000"></trkpt>
+  </trkseg></trk>
+</gpx>

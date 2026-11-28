@@ -1,5 +1,6 @@
 """The planner service: the single public interface to hike-planner's domain logic."""
 
+import json
 from dataclasses import dataclass
 from datetime import date
 
@@ -7,6 +8,7 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from core.gpx import GpxRoute, parse_gpx
 from core.models import Base, Plan, PlanType, Settings, Stage
 from core.naismith import naismith_hours
 
@@ -17,6 +19,9 @@ class PlanNotFound(LookupError):
 
 class StageNotFound(LookupError):
     pass
+
+
+NO_ELEVATION_WARNING = "This GPX file has no elevation data. Enter the stage's ascent manually."
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,9 @@ class StageView:
     distance_km: float
     ascent_m: float
     time_hours: float
+    source: str
+    warning: str | None
+    has_elevation_profile: bool
 
 
 @dataclass(frozen=True)
@@ -135,6 +143,28 @@ class Planner:
                 Stage(position=len(plan.stages), distance_km=distance_km, ascent_m=ascent_m)
             )
 
+    def add_gpx_stage(self, plan_id: int, gpx: bytes) -> StageView:
+        route = parse_gpx(gpx)
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            stage = Stage(position=len(plan.stages), distance_km=0.0, ascent_m=0.0)
+            _apply_route(stage, route)
+            plan.stages.append(stage)
+            s.flush()
+            return next(v for v in self._detail(plan, _settings(s)).stages if v.id == stage.id)
+
+    def replace_stage_gpx(self, stage_id: int, gpx: bytes) -> None:
+        route = parse_gpx(gpx)
+        with self._sessions.begin() as s:
+            _apply_route(_load_stage(s, stage_id), route)
+
+    def set_stage_ascent(self, stage_id: int, ascent_m: float) -> None:
+        """Enter ascent by hand, e.g. for a GPX stage whose file had no elevation data."""
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stage.ascent_m = ascent_m
+            stage.elevation_missing = False
+
     def update_manual_stage(self, stage_id: int, distance_km: float, ascent_m: float) -> None:
         with self._sessions.begin() as s:
             stage = _load_stage(s, stage_id)
@@ -171,6 +201,9 @@ class Planner:
                 distance_km=st.distance_km,
                 ascent_m=st.ascent_m,
                 time_hours=naismith_hours(st.distance_km, st.ascent_m, pace),
+                source=st.source,
+                warning=NO_ELEVATION_WARNING if st.elevation_missing else None,
+                has_elevation_profile=st.profile_json is not None,
             )
             for i, st in enumerate(plan.stages, 1)
         ]
@@ -212,6 +245,14 @@ def _load_stage(s: Session, stage_id: int) -> Stage:
     if stage is None:
         raise StageNotFound(stage_id)
     return stage
+
+
+def _apply_route(stage: Stage, route: GpxRoute) -> None:
+    stage.source = "gpx"
+    stage.distance_km = route.distance_km
+    stage.ascent_m = route.ascent_m if route.ascent_m is not None else 0.0
+    stage.elevation_missing = route.ascent_m is None
+    stage.profile_json = json.dumps(route.profile) if route.profile else None
 
 
 def _renumber(stages: list[Stage]) -> None:

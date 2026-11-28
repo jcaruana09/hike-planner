@@ -7,7 +7,7 @@ from typing import NoReturn
 from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
-from core import PlanNotFound, PlanType, Planner
+from core import InvalidGpx, PlanNotFound, PlanType, Planner
 from core.planner import StageNotFound
 
 
@@ -49,8 +49,17 @@ def _optional_float_field(name: str) -> float | None:
     return _float_field(name) if raw else None
 
 
+def _uploaded_file(name: str) -> bytes:
+    upload = request.files.get(name)
+    if upload is None or not upload.filename:
+        raise InvalidGpx("Choose a GPX file to upload.")
+    data: bytes = upload.read()
+    return data
+
+
 def create_app(planner: Planner | None = None) -> Flask:
     app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # GPX uploads
     if planner is None:
         Path(app.instance_path).mkdir(parents=True, exist_ok=True)
         planner = Planner.from_url(f"sqlite:///{Path(app.instance_path) / 'hike-planner.sqlite3'}")
@@ -63,6 +72,10 @@ def create_app(planner: Planner | None = None) -> Flask:
     @app.errorhandler(StageNotFound)
     def not_found(_: LookupError) -> tuple[str, int]:
         return render_template("not_found.html"), 404
+
+    @app.errorhandler(InvalidGpx)
+    def invalid_gpx(e: InvalidGpx) -> tuple[str, int]:
+        return render_template("bad_request.html", message=str(e)), 400
 
     @app.errorhandler(ValueError)
     def invalid_value(_: ValueError) -> tuple[str, int]:
@@ -106,6 +119,21 @@ def create_app(planner: Planner | None = None) -> Flask:
         planner.add_manual_stage(
             plan_id, distance_km=_float_field("distance_km"), ascent_m=_float_field("ascent_m")
         )
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/gpx")
+    def add_gpx_stage(plan_id: int) -> Response:
+        planner.add_gpx_stage(plan_id, _uploaded_file("gpx"))
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/gpx")
+    def replace_stage_gpx(plan_id: int, stage_id: int) -> Response:
+        planner.replace_stage_gpx(stage_id, _uploaded_file("gpx"))
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/ascent")
+    def set_stage_ascent(plan_id: int, stage_id: int) -> Response:
+        planner.set_stage_ascent(stage_id, _float_field("ascent_m"))
         return back_to_plan(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/edit")

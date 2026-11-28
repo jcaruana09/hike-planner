@@ -1,4 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="alert alert-warning">That input wasn't valid. Go back and check the values. <a class="link" href="{{ url_for('plan_list') }}">Back to plans</a></div>
+<div class="alert alert-warning">
+  <span>{{ message or "That input wasn't valid. Go back and check the values." }}</span>
+  <a class="link" href="javascript:history.back()">Go back</a>
+</div>
 {% endblock %}
