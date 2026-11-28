@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues for `jcaruana09/hike-planner` (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files under `.scratch/<feature-slug>/` (spec in `spec.md`, tickets in `issues/NN-<slug>.md`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
