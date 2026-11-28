@@ -1,6 +1,7 @@
 """The planner service: the single public interface to hike-planner's domain logic."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -140,23 +141,22 @@ class TrainingPlanView:
 
 
 class Planner:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, today: Callable[[], date] = date.today) -> None:
+        """`today` is the clock used to tell past training weeks from future ones."""
         Base.metadata.create_all(engine)
         self._sessions = sessionmaker(engine, expire_on_commit=False)
+        self._today = today
 
     @classmethod
-    def in_memory(cls) -> "Planner":
-        return cls(
-            create_engine(
-                "sqlite://",
-                connect_args={"check_same_thread": False},
-                poolclass=StaticPool,
-            )
+    def in_memory(cls, today: Callable[[], date] = date.today) -> "Planner":
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
         )
+        return cls(engine, today)
 
     @classmethod
-    def from_url(cls, url: str) -> "Planner":
-        return cls(create_engine(url))
+    def from_url(cls, url: str, today: Callable[[], date] = date.today) -> "Planner":
+        return cls(create_engine(url), today)
 
     # --- Settings --------------------------------------------------------
 
@@ -175,7 +175,7 @@ class Planner:
         with self._sessions.begin() as s:
             _settings(s).default_fitness = fitness
             for plan in s.scalars(select(Plan).where(Plan.fitness_override.is_(None))):
-                _sync_training(plan, fitness)
+                _sync_training(plan, fitness, self._today())
 
     # --- Plans -----------------------------------------------------------
 
@@ -188,7 +188,7 @@ class Planner:
                 training_enabled=type in TRAINING_ON_BY_DEFAULT,
             )
             s.add(plan)
-            _sync_training(plan, _fitness(s, plan))
+            _sync_training(plan, _fitness(s, plan), self._today())
             s.flush()
             return _summary(plan)
 
@@ -205,7 +205,7 @@ class Planner:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.name, plan.type, plan.start_date = name, type, start_date
-            _sync_training(plan, _fitness(s, plan))
+            _sync_training(plan, _fitness(s, plan), self._today())
 
     def set_plan_pace_factor(self, plan_id: int, pace_factor: float | None) -> None:
         """Override the pace factor for one plan; None falls back to the personal default."""
@@ -296,7 +296,7 @@ class Planner:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.training_enabled = enabled
-            _sync_training(plan, _fitness(s, plan))
+            _sync_training(plan, _fitness(s, plan), self._today())
 
     def set_training_length(self, plan_id: int, weeks: int | None) -> None:
         """Override the number of training weeks; None uses the plan type's default."""
@@ -305,14 +305,14 @@ class Planner:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.training_weeks_override = weeks
-            _sync_training(plan, _fitness(s, plan))
+            _sync_training(plan, _fitness(s, plan), self._today())
 
     def set_plan_fitness(self, plan_id: int, fitness: FitnessLevel | None) -> None:
         """Override starting fitness for one plan; None uses the personal default."""
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.fitness_override = fitness
-            _sync_training(plan, _fitness(s, plan))
+            _sync_training(plan, _fitness(s, plan), self._today())
 
     # --- Stages ----------------------------------------------------------
 
@@ -504,17 +504,39 @@ def _fitness(s: Session, plan: Plan) -> FitnessLevel:
     return _settings(s).default_fitness
 
 
-def _sync_training(plan: Plan, fitness: FitnessLevel) -> None:
-    """Bring a plan's stored training weeks in line with its settings."""
-    plan.weeks.clear()
+def _sync_training(plan: Plan, fitness: FitnessLevel, today: date) -> None:
+    """Bring a plan's stored training weeks in line with its settings, keeping history.
+
+    Weeks that have started, weeks with any ticks and edited weeks stay exactly as they
+    are. The remaining (future, untouched) weeks are regenerated so the plan counts back
+    from the hike start date over its current length. Once a plan has weeks, none are
+    added in the past, and a slot already covered by a kept week is skipped. A plan
+    with no weeks yet gets its full schedule, even if some of it has already started.
+    """
     if not plan.training_enabled:
+        plan.weeks.clear()
         return
+
+    fresh = not plan.weeks
+    kept = [w for w in plan.weeks if _is_history(w, today)]
+    plan.weeks = kept
+
     length = _training_length(plan)
     first_week = plan.start_date - timedelta(weeks=length)
     for i, spec in enumerate(generate_weeks(length, fitness)):
-        week = TrainingWeek(starts_on=first_week + timedelta(weeks=i))
+        starts_on = first_week + timedelta(weeks=i)
+        if starts_on <= today and not fresh:
+            continue
+        if any(abs((w.starts_on - starts_on).days) < 7 for w in kept):
+            continue
+        week = TrainingWeek(starts_on=starts_on)
         _fill_week(week, spec)
         plan.weeks.append(week)
+    plan.weeks.sort(key=lambda w: w.starts_on)
+
+
+def _is_history(week: TrainingWeek, today: date) -> bool:
+    return week.starts_on <= today or week.edited or any(x.ticked for x in week.sessions)
 
 
 def _fill_week(week: TrainingWeek, spec: WeekSpec) -> None:

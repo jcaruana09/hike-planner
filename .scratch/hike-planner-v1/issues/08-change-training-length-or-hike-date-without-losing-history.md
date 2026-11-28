@@ -4,9 +4,9 @@
 
 **Blocked by:** 06 (Tick sessions with HTMX, plus completion counts), 07 (Edit a week and regenerate from week N)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Changing the training length keeps past weeks, ticks and edited weeks
-- [ ] Changing the hike start date keeps past weeks, ticks and edited weeks
-- [ ] Future unedited weeks regenerate so the plan still ends at the hike start date
-- [ ] Planner-service tests cover lengthening, shortening and re-dating with ticks and edited weeks in place
+- [x] Changing the training length keeps past weeks, ticks and edited weeks
+- [x] Changing the hike start date keeps past weeks, ticks and edited weeks
+- [x] Future unedited weeks regenerate so the plan still ends at the hike start date
+- [x] Planner-service tests cover lengthening, shortening and re-dating with ticks and edited weeks in place
