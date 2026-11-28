@@ -15,6 +15,10 @@ class PlanNotFound(LookupError):
     pass
 
 
+class StageNotFound(LookupError):
+    pass
+
+
 @dataclass(frozen=True)
 class PlanSummary:
     id: int
@@ -51,6 +55,8 @@ class PlanDetail:
     name: str
     type: PlanType
     start_date: date
+    pace_factor: float
+    pace_factor_override: float | None
     stages: list[StageView]
     totals: Totals
 
@@ -104,6 +110,22 @@ class Planner:
         with self._sessions.begin() as s:
             return self._detail(_load_plan(s, plan_id), _settings(s))
 
+    def update_plan(self, plan_id: int, name: str, type: PlanType, start_date: date) -> None:
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            plan.name, plan.type, plan.start_date = name, type, start_date
+
+    def set_plan_pace_factor(self, plan_id: int, pace_factor: float | None) -> None:
+        """Override the pace factor for one plan; None falls back to the personal default."""
+        if pace_factor is not None and pace_factor <= 0:
+            raise ValueError("pace factor must be positive")
+        with self._sessions.begin() as s:
+            _load_plan(s, plan_id).pace_factor_override = pace_factor
+
+    def delete_plan(self, plan_id: int) -> None:
+        with self._sessions.begin() as s:
+            s.delete(_load_plan(s, plan_id))
+
     # --- Stages ----------------------------------------------------------
 
     def add_manual_stage(self, plan_id: int, distance_km: float, ascent_m: float) -> None:
@@ -113,10 +135,35 @@ class Planner:
                 Stage(position=len(plan.stages), distance_km=distance_km, ascent_m=ascent_m)
             )
 
+    def update_manual_stage(self, stage_id: int, distance_km: float, ascent_m: float) -> None:
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stage.distance_km, stage.ascent_m = distance_km, ascent_m
+
+    def move_stage(self, stage_id: int, to_number: int) -> None:
+        """Move a stage to a 1-based position within its plan; others shift to make room."""
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stages = list(stage.plan.stages)
+            stages.remove(stage)
+            stages.insert(max(0, min(to_number - 1, len(stages))), stage)
+            _renumber(stages)
+
+    def delete_stage(self, stage_id: int) -> None:
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            plan = stage.plan
+            plan.stages.remove(stage)
+            _renumber(plan.stages)
+
     # --- Internals -------------------------------------------------------
 
     def _detail(self, plan: Plan, settings: Settings) -> PlanDetail:
-        pace = settings.default_pace_factor
+        pace = (
+            plan.pace_factor_override
+            if plan.pace_factor_override is not None
+            else settings.default_pace_factor
+        )
         stages = [
             StageView(
                 id=st.id,
@@ -133,7 +180,16 @@ class Planner:
             time_hours=sum(st.time_hours for st in stages),
             days=len(stages),
         )
-        return PlanDetail(plan.id, plan.name, plan.type, plan.start_date, stages, totals)
+        return PlanDetail(
+            id=plan.id,
+            name=plan.name,
+            type=plan.type,
+            start_date=plan.start_date,
+            pace_factor=pace,
+            pace_factor_override=plan.pace_factor_override,
+            stages=stages,
+            totals=totals,
+        )
 
 
 def _settings(s: Session) -> Settings:
@@ -149,6 +205,18 @@ def _load_plan(s: Session, plan_id: int) -> Plan:
     if plan is None:
         raise PlanNotFound(plan_id)
     return plan
+
+
+def _load_stage(s: Session, stage_id: int) -> Stage:
+    stage = s.get(Stage, stage_id)
+    if stage is None:
+        raise StageNotFound(stage_id)
+    return stage
+
+
+def _renumber(stages: list[Stage]) -> None:
+    for position, stage in enumerate(stages):
+        stage.position = position
 
 
 def _summary(plan: Plan) -> PlanSummary:

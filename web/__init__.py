@@ -2,12 +2,13 @@
 
 from datetime import date
 from pathlib import Path
+from typing import NoReturn
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
-from core import PlanType, Planner
-from core.planner import PlanNotFound
+from core import PlanNotFound, PlanType, Planner
+from core.planner import StageNotFound
 
 
 def format_hours(hours: float) -> str:
@@ -17,6 +18,35 @@ def format_hours(hours: float) -> str:
 
 def format_number(value: float) -> str:
     return f"{value:,.1f}".rstrip("0").rstrip(".")
+
+
+def _bad_request() -> NoReturn:
+    abort(400)
+
+
+def _plan_fields() -> tuple[str, PlanType, date]:
+    form = request.form
+    try:
+        name = form["name"].strip()
+        plan_type = PlanType(form["type"])
+        start_date = date.fromisoformat(form["start_date"])
+    except (KeyError, ValueError):
+        _bad_request()
+    if not name:
+        _bad_request()
+    return name, plan_type, start_date
+
+
+def _float_field(name: str) -> float:
+    try:
+        return float(request.form[name])
+    except (KeyError, ValueError):
+        _bad_request()
+
+
+def _optional_float_field(name: str) -> float | None:
+    raw = request.form.get(name, "").strip()
+    return _float_field(name) if raw else None
 
 
 def create_app(planner: Planner | None = None) -> Flask:
@@ -30,8 +60,18 @@ def create_app(planner: Planner | None = None) -> Flask:
     app.jinja_env.globals["plan_types"] = list(PlanType)
 
     @app.errorhandler(PlanNotFound)
-    def plan_not_found(_: PlanNotFound) -> tuple[str, int]:
+    @app.errorhandler(StageNotFound)
+    def not_found(_: LookupError) -> tuple[str, int]:
         return render_template("not_found.html"), 404
+
+    @app.errorhandler(ValueError)
+    def invalid_value(_: ValueError) -> tuple[str, int]:
+        return render_template("bad_request.html"), 400
+
+    def back_to_plan(plan_id: int) -> Response:
+        return redirect(url_for("plan_page", plan_id=plan_id))
+
+    # --- Plans -------------------------------------------------------------
 
     @app.get("/")
     def plan_list() -> str:
@@ -41,37 +81,55 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     @app.post("/plans")
     def create_plan() -> Response:
-        form = request.form
-        try:
-            plan = planner.create_plan(
-                form["name"].strip() or abort(400),
-                PlanType(form["type"]),
-                date.fromisoformat(form["start_date"]),
-            )
-        except ValueError:
-            abort(400)
-        return redirect(url_for("plan_page", plan_id=plan.id))
+        plan = planner.create_plan(*_plan_fields())
+        return back_to_plan(plan.id)
 
     @app.get("/plans/<int:plan_id>")
     def plan_page(plan_id: int) -> str:
         return render_template("plan.html", plan=planner.get_plan(plan_id))
 
+    @app.post("/plans/<int:plan_id>/edit")
+    def edit_plan(plan_id: int) -> Response:
+        planner.update_plan(plan_id, *_plan_fields())
+        planner.set_plan_pace_factor(plan_id, _optional_float_field("pace_factor_override"))
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/delete")
+    def delete_plan(plan_id: int) -> Response:
+        planner.delete_plan(plan_id)
+        return redirect(url_for("plan_list"))
+
+    # --- Stages ------------------------------------------------------------
+
     @app.post("/plans/<int:plan_id>/stages")
     def add_stage(plan_id: int) -> Response:
-        try:
-            distance = float(request.form["distance_km"])
-            ascent = float(request.form["ascent_m"])
-        except ValueError:
-            abort(400)
-        planner.add_manual_stage(plan_id, distance_km=distance, ascent_m=ascent)
-        return redirect(url_for("plan_page", plan_id=plan_id))
+        planner.add_manual_stage(
+            plan_id, distance_km=_float_field("distance_km"), ascent_m=_float_field("ascent_m")
+        )
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/edit")
+    def edit_stage(plan_id: int, stage_id: int) -> Response:
+        planner.update_manual_stage(
+            stage_id, distance_km=_float_field("distance_km"), ascent_m=_float_field("ascent_m")
+        )
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/move")
+    def move_stage(plan_id: int, stage_id: int) -> Response:
+        planner.move_stage(stage_id, to_number=int(_float_field("to_number")))
+        return back_to_plan(plan_id)
+
+    @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/delete")
+    def delete_stage(plan_id: int, stage_id: int) -> Response:
+        planner.delete_stage(stage_id)
+        return back_to_plan(plan_id)
+
+    # --- Settings ----------------------------------------------------------
 
     @app.post("/settings")
     def update_settings() -> Response:
-        try:
-            planner.set_default_pace_factor(float(request.form["default_pace_factor"]))
-        except ValueError:
-            abort(400)
-        return redirect(request.referrer or url_for("plan_list"))
+        planner.set_default_pace_factor(_float_field("default_pace_factor"))
+        return redirect(url_for("plan_list"))
 
     return app

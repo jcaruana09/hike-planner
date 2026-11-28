@@ -5,6 +5,7 @@
   <h1 class="text-3xl font-bold">{{ plan.name }}</h1>
   <span class="badge badge-primary">{{ plan.type.label }}</span>
   <span class="text-base-content/70">Starts {{ plan.start_date.strftime('%a %d %b %Y') }}</span>
+  <span class="text-base-content/70">· Pace ×{{ plan.pace_factor }}{% if plan.pace_factor_override is none %} (personal default){% endif %}</span>
 </div>
 
 <div class="stats stats-vertical w-full bg-base-100 shadow sm:stats-horizontal">
@@ -20,14 +21,23 @@
     {% if plan.stages %}
     <div class="overflow-x-auto">
       <table class="table">
-        <thead><tr><th>Day</th><th>Distance</th><th>Ascent</th><th>Time</th></tr></thead>
+        <thead><tr><th>Day</th><th>Distance (km)</th><th>Ascent (m)</th><th>Time</th><th></th></tr></thead>
         <tbody>
           {% for stage in plan.stages %}
+          {% set base = '/plans/' ~ plan.id ~ '/stages/' ~ stage.id %}
           <tr>
-            <td>{{ stage.number }}</td>
-            <td>{{ stage.distance_km|num }} km</td>
-            <td>{{ stage.ascent_m|num }} m</td>
+            <td class="font-medium">{{ stage.number }}</td>
+            <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="distance_km" step="0.1" min="0" value="{{ stage.distance_km|num }}" required></td>
+            <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="ascent_m" step="1" min="0" value="{{ stage.ascent_m|num }}" required></td>
             <td>{{ stage.time_hours|hours }}</td>
+            <td>
+              <div class="join">
+                <form id="stage-{{ stage.id }}" method="post" action="{{ base }}/edit"><button class="btn btn-sm join-item" title="Save stage">Save</button></form>
+                <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number - 1 }}"><button class="btn btn-sm join-item" title="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
+                <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number + 1 }}"><button class="btn btn-sm join-item" title="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+                <form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete stage {{ stage.number }}?')"><button class="btn btn-sm btn-error btn-outline join-item" title="Delete stage">✕</button></form>
+              </div>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -50,4 +60,36 @@
     </form>
   </div>
 </section>
+
+<details class="collapse collapse-arrow bg-base-100 shadow">
+  <summary class="collapse-title font-semibold">Edit plan</summary>
+  <div class="collapse-content">
+    <form class="grid gap-3 sm:grid-cols-2" method="post" action="{{ url_for('edit_plan', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Name</span>
+        <input class="input input-bordered" name="name" value="{{ plan.name }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Type</span>
+        <select class="select select-bordered" name="type">
+          {% for t in plan_types %}<option value="{{ t.value }}" {% if t == plan.type %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Start date</span>
+        <input class="input input-bordered" type="date" name="start_date" value="{{ plan.start_date.isoformat() }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Pace factor for this plan</span>
+        <input class="input input-bordered" type="number" name="pace_factor_override" step="0.05" min="0.1"
+               value="{{ plan.pace_factor_override if plan.pace_factor_override is not none else '' }}" placeholder="Personal default">
+        <span class="label-text-alt mt-1">Leave blank to use your personal default.</span>
+      </label>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Save plan</button></div>
+    </form>
+    <form class="mt-4" method="post" action="{{ url_for('delete_plan', plan_id=plan.id) }}" onsubmit="return confirm('Delete this plan and all its stages?')">
+      <button class="btn btn-error btn-outline btn-sm">Delete plan</button>
+    </form>
+  </div>
+</details>
 {% endblock %}

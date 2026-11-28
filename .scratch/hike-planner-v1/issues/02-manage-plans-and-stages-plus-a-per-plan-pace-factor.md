@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 (Walking skeleton: Plan with manual Stages and Naismith totals)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A Plan's name, type and start date can be edited
-- [ ] A Plan can be deleted, along with its Stages
-- [ ] Stages can be reordered, edited and deleted, and the totals update to match
-- [ ] A per-Plan pace factor override replaces the personal default in that Plan's times
-- [ ] Clearing the override goes back to the personal default
-- [ ] Planner-service tests cover editing, deleting, reordering and pace factor resolution
+- [x] A Plan's name, type and start date can be edited
+- [x] A Plan can be deleted, along with its Stages
+- [x] Stages can be reordered, edited and deleted, and the totals update to match
+- [x] A per-Plan pace factor override replaces the personal default in that Plan's times
+- [x] Clearing the override goes back to the personal default
+- [x] Planner-service tests cover editing, deleting, reordering and pace factor resolution

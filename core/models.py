@@ -43,6 +43,7 @@ class Plan(Base):
     name: Mapped[str]
     type: Mapped[PlanType]
     start_date: Mapped[date]
+    pace_factor_override: Mapped[float | None]
     stages: Mapped[list["Stage"]] = relationship(
         back_populates="plan", order_by="Stage.position", cascade="all, delete-orphan"
     )

@@ -46,3 +46,36 @@ def test_creating_a_plan_via_form_redirects_to_it(client: FlaskClient, planner: 
 
     assert response.status_code == 302
     assert [p.name for p in planner.list_plans()] == ["Ben Nevis"]
+
+
+def test_editing_a_plan_via_form_saves_details_and_pace_override(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kili", PlanType.THRU_HIKE, date(2027, 9, 1))
+
+    response = client.post(
+        f"/plans/{plan.id}/edit",
+        data={
+            "name": "Kilimanjaro",
+            "type": "expedition",
+            "start_date": "2027-09-15",
+            "pace_factor_override": "1.5",
+        },
+    )
+
+    assert response.status_code == 302
+    detail = planner.get_plan(plan.id)
+    assert (detail.name, detail.pace_factor_override) == ("Kilimanjaro", 1.5)
+
+
+def test_stage_controls_move_and_delete_stages(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Skye Trail", PlanType.UK_TRAIL, date(2027, 5, 20))
+    planner.add_manual_stage(plan.id, distance_km=1, ascent_m=0)
+    planner.add_manual_stage(plan.id, distance_km=2, ascent_m=0)
+    first, second = (s.id for s in planner.get_plan(plan.id).stages)
+
+    client.post(f"/plans/{plan.id}/stages/{second}/move", data={"to_number": "1"})
+    client.post(f"/plans/{plan.id}/stages/{first}/delete")
+
+    assert [s.id for s in planner.get_plan(plan.id).stages] == [second]
+    assert client.get(f"/plans/{plan.id}").status_code == 200
