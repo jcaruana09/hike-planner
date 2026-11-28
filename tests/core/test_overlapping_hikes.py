@@ -1,7 +1,7 @@
 from datetime import date
 
 from core import FitnessLevel, PlanType, Planner, SessionType
-from core.planner import SessionView, TrainingPlanView, WeekView
+from core.planner import SessionView, TrainingScheduleView, WeekView
 
 KILI_START = date(2027, 9, 1)  # 16 training weeks starting Wed 12 May
 BEN_NEVIS_DAY = date(2027, 6, 12)  # inside week 5 (Wed 9 - Tue 15 Jun)
@@ -11,8 +11,8 @@ def planner_on(today: date) -> Planner:
     return Planner.in_memory(today=lambda: today)
 
 
-def training(planner: Planner, plan_id: int) -> TrainingPlanView:
-    view = planner.get_training_plan(plan_id)
+def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
+    view = planner.get_training_schedule(plan_id)
     assert view is not None
     return view
 

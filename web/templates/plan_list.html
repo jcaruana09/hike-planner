@@ -61,7 +61,7 @@
           <select class="select select-bordered" name="default_fitness">
             {% for f in fitness_levels %}<option value="{{ f.value }}" {% if f == settings.default_fitness %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
           </select>
-          <span class="label-text-alt mt-1">Sets week 1 volume of training plans.</span>
+          <span class="label-text-alt mt-1">Sets week 1 volume of training.</span>
         </label>
         <button class="btn btn-outline">Save</button>
       </form>

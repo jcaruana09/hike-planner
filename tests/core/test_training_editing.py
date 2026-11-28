@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from core import FitnessLevel, PlanType, Planner, SessionEdit, SessionType
-from core.planner import TrainingPlanView, WeekView
+from core.planner import TrainingScheduleView, WeekView
 
 S, C, I, L, R = (
     SessionType.STRENGTH,
@@ -25,8 +25,8 @@ def plan_id(planner: Planner) -> int:
     return planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1)).id
 
 
-def training(planner: Planner, plan_id: int) -> TrainingPlanView:
-    view = planner.get_training_plan(plan_id)
+def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
+    view = planner.get_training_schedule(plan_id)
     assert view is not None
     return view
 

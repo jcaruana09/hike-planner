@@ -1,15 +1,15 @@
 from datetime import date
 
 from core import PlanType, Planner, SessionEdit, SessionType
-from core.planner import TrainingPlanView, WeekView
+from core.planner import TrainingScheduleView, WeekView
 
 
 def planner_on(today: date) -> Planner:
     return Planner.in_memory(today=lambda: today)
 
 
-def training(planner: Planner, plan_id: int) -> TrainingPlanView:
-    view = planner.get_training_plan(plan_id)
+def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
+    view = planner.get_training_schedule(plan_id)
     assert view is not None
     return view
 

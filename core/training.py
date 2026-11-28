@@ -1,4 +1,4 @@
-"""Training plan generation: pure functions, no persistence."""
+"""Training schedule generation: pure functions, no persistence."""
 
 import math
 from dataclasses import dataclass

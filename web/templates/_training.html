@@ -1,7 +1,7 @@
 <section id="training" class="card bg-base-100 shadow">
   <div class="card-body gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="card-title">Training plan</h2>
+      <h2 class="card-title">Training</h2>
       {% if training %}
       <span class="text-sm text-base-content/70">
         {{ training.length_weeks }} weeks · {{ training.fitness.label }} start
@@ -12,7 +12,7 @@
     <form class="flex flex-wrap items-end gap-3" method="post" action="{{ url_for('update_training', plan_id=plan.id) }}">
       <label class="label cursor-pointer gap-2">
         <input type="checkbox" class="toggle toggle-primary" name="enabled" {% if training %}checked{% endif %}>
-        <span class="label-text">Training plan</span>
+        <span class="label-text">Training</span>
       </label>
       <label class="form-control">
         <span class="label-text">Weeks</span>
@@ -57,7 +57,7 @@
       {% endfor %}
     </div>
     {% else %}
-    <p class="text-base-content/70">No training plan for this hike. Switch it on to generate a weekly checklist.</p>
+    <p class="text-base-content/70">No training for this hike yet. Switch it on to generate a weekly checklist.</p>
     {% endif %}
   </div>
 </section>

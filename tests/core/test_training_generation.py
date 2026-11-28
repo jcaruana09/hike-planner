@@ -20,7 +20,7 @@ S, C, I, L, R = (
 
 
 def week_sessions(planner: Planner, plan_id: int, number: int) -> list[tuple[object, ...]]:
-    training = planner.get_training_plan(plan_id)
+    training = planner.get_training_schedule(plan_id)
     assert training is not None
     week = training.weeks[number - 1]
     return [(s.type, s.minutes, s.hours, s.pack_kg) for s in week.sessions]
@@ -40,17 +40,17 @@ def test_training_toggle_defaults_by_plan_type(
 ) -> None:
     plan = planner.create_plan("Hike", plan_type, date(2027, 9, 1))
 
-    assert (planner.get_training_plan(plan.id) is not None) == enabled
+    assert (planner.get_training_schedule(plan.id) is not None) == enabled
 
 
 def test_training_can_be_turned_on_for_a_munro_and_off_again(planner: Planner) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
 
     planner.set_training_enabled(plan.id, True)
-    assert planner.get_training_plan(plan.id) is not None
+    assert planner.get_training_schedule(plan.id) is not None
 
     planner.set_training_enabled(plan.id, False)
-    assert planner.get_training_plan(plan.id) is None
+    assert planner.get_training_schedule(plan.id) is None
 
 
 @pytest.mark.parametrize(
@@ -68,7 +68,7 @@ def test_default_training_length_depends_on_plan_type(
     plan = planner.create_plan("Hike", plan_type, date(2027, 9, 1))
     planner.set_training_enabled(plan.id, True)
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
 
     assert training is not None
     assert training.length_weeks == weeks
@@ -79,7 +79,7 @@ def test_weeks_count_back_from_the_hike_start_date(planner: Planner) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.set_training_enabled(plan.id, True)
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
 
     assert training is not None
     assert training.weeks[0].starts_on == date(2027, 5, 1)
@@ -91,13 +91,13 @@ def test_training_length_can_be_overridden_and_reset(planner: Planner) -> None:
     plan = planner.create_plan("Pennine Way", PlanType.THRU_HIKE, date(2027, 9, 1))
 
     planner.set_training_length(plan.id, 10)
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.length_weeks, training.length_override) == (10, 10)
     assert training.weeks[0].starts_on == date(2027, 6, 23)
 
     planner.set_training_length(plan.id, None)
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.length_weeks, training.length_override) == (16, None)
     assert training.weeks[0].starts_on == date(2027, 5, 12)
@@ -133,7 +133,7 @@ def test_plan_fitness_override_beats_personal_default(planner: Planner) -> None:
 
     planner.set_plan_fitness(plan.id, FitnessLevel.FIT)
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.fitness, training.fitness_override) == (FitnessLevel.FIT, FitnessLevel.FIT)
     assert week_sessions(planner, plan.id, 1) == [
@@ -147,7 +147,7 @@ def test_plan_fitness_override_beats_personal_default(planner: Planner) -> None:
 
 
 def cardio_minutes(planner: Planner, plan_id: int) -> list[int | None]:
-    training = planner.get_training_plan(plan_id)
+    training = planner.get_training_schedule(plan_id)
     assert training is not None
     return [next(s.minutes for s in w.sessions if s.type == C) for w in training.weeks]
 
@@ -158,7 +158,7 @@ def test_six_week_plan_builds_ten_percent_weekly_with_deload_and_one_week_taper(
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.set_training_enabled(plan.id, True)
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert [w.kind for w in training.weeks] == [
         "build", "build", "build", "deload", "build", "taper",
@@ -173,7 +173,7 @@ def test_deload_and_taper_weeks_include_a_rest_session(planner: Planner) -> None
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.set_training_enabled(plan.id, True)
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert [any(s.type == R for s in w.sessions) for w in training.weeks] == [
         False, False, False, True, False, True,
@@ -185,7 +185,7 @@ def test_sixteen_week_plan_deloads_every_fourth_week_and_tapers_for_two(
 ) -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     kinds = [w.kind for w in training.weeks]
     assert [n for n, k in enumerate(kinds, 1) if k == "deload"] == [4, 8, 12]
@@ -199,7 +199,7 @@ def test_generation_is_deterministic(planner: Planner) -> None:
     b = planner.create_plan("Kilimanjaro again", PlanType.EXPEDITION, date(2027, 9, 1))
 
     def shape(plan_id: int) -> list[list[tuple[object, ...]]]:
-        training = planner.get_training_plan(plan_id)
+        training = planner.get_training_schedule(plan_id)
         assert training is not None
         return [[(s.type, s.minutes, s.hours, s.pack_kg) for s in w.sessions] for w in training.weeks]
 
@@ -209,7 +209,7 @@ def test_generation_is_deterministic(planner: Planner) -> None:
 def test_training_plan_carries_guidance_not_medical_advice_note(planner: Planner) -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
 
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
 
     assert training is not None
     assert "not medical advice" in training.disclaimer

@@ -134,7 +134,7 @@ class WeekView:
 
 
 @dataclass(frozen=True)
-class TrainingPlanView:
+class TrainingScheduleView:
     length_weeks: int
     length_override: int | None
     fitness: FitnessLevel
@@ -246,14 +246,14 @@ class Planner:
 
     # --- Training ----------------------------------------------------------
 
-    def get_training_plan(self, plan_id: int) -> TrainingPlanView | None:
+    def get_training_schedule(self, plan_id: int) -> TrainingScheduleView | None:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             if not plan.training_enabled:
                 return None
             hikes = self._other_hikes(s, plan)
             weeks = [_week_view(w, n, hikes) for n, w in enumerate(plan.weeks, 1)]
-            return TrainingPlanView(
+            return TrainingScheduleView(
                 length_weeks=_training_length(plan),
                 length_override=plan.training_weeks_override,
                 fitness=_fitness(s, plan),

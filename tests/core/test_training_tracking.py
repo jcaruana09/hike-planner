@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from core import PlanType, Planner
-from core.planner import TrainingPlanView
+from core.planner import TrainingScheduleView
 
 
 @pytest.fixture
@@ -11,8 +11,8 @@ def planner() -> Planner:
     return Planner.in_memory()
 
 
-def training(planner: Planner, plan_id: int) -> TrainingPlanView:
-    view = planner.get_training_plan(plan_id)
+def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
+    view = planner.get_training_schedule(plan_id)
     assert view is not None
     return view
 

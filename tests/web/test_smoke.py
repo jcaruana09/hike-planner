@@ -155,12 +155,12 @@ def test_training_settings_form_updates_toggle_length_and_fitness(
     )
 
     assert response.status_code == 302
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.length_weeks, training.fitness) == (8, FitnessLevel.FIT)
 
     client.post(f"/plans/{plan.id}/training", data={"length_override": "", "fitness_override": ""})
-    assert planner.get_training_plan(plan.id) is None
+    assert planner.get_training_schedule(plan.id) is None
 
 
 def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Planner) -> None:
@@ -173,7 +173,7 @@ def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Plann
 
 def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planner: Planner) -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     week = training.weeks[0]
 
@@ -194,7 +194,7 @@ def test_week_edit_form_saves_sessions_and_returns_edited_week(
     client: FlaskClient, planner: Planner
 ) -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     week = training.weeks[0]
 
@@ -215,7 +215,7 @@ def test_week_edit_form_saves_sessions_and_returns_edited_week(
 
     assert response.status_code == 200
     assert b"Edited" in response.data
-    updated = planner.get_training_plan(plan.id)
+    updated = planner.get_training_schedule(plan.id)
     assert updated is not None
     assert [(s.type.value, s.minutes, s.note) for s in updated.weeks[0].sessions] == [
         ("strength", None, None),
@@ -231,7 +231,7 @@ def test_regenerate_form_restarts_from_the_given_week(client: FlaskClient, plann
     )
 
     assert response.status_code == 302
-    training = planner.get_training_plan(plan.id)
+    training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert [s.minutes for s in training.weeks[8].sessions] == [None, 30, 30]
 

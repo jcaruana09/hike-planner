@@ -157,7 +157,7 @@ def create_app(planner: Planner | None = None) -> Flask:
             "plan.html",
             plan=planner.get_plan(plan_id),
             profile=profile,
-            training=planner.get_training_plan(plan_id),
+            training=planner.get_training_schedule(plan_id),
             checklist=planner.altitude_checklist(plan_id),
         )
 
@@ -185,7 +185,7 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     def week_fragment(plan_id: int, week: WeekView) -> str:
         """A week card plus the out-of-band overall progress, for HTMX swaps."""
-        training = planner.get_training_plan(plan_id)
+        training = planner.get_training_schedule(plan_id)
         return render_template("_week.html", week=week, plan_id=plan_id) + render_template(
             "_training_progress.html", training=training, oob=True
         )
