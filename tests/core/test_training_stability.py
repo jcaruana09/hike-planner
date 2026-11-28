@@ -117,3 +117,15 @@ def test_changing_the_default_fitness_resyncs_only_plans_that_follow_it() -> Non
     assert follows_after.fitness == FitnessLevel.BEGINNER
     assert len(follows_after.weeks[0].sessions) == 3
     assert training(planner, own_level.id).weeks == own_before.weeks
+
+
+def test_lengthening_keeps_each_existing_week_id_on_its_own_dates() -> None:
+    planner = planner_on(date(2027, 4, 1))
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
+    before = {w.starts_on: w.id for w in training(planner, plan.id).weeks}
+
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
+
+    after = {w.starts_on: w.id for w in training(planner, plan.id).weeks}
+    assert {d: after[d] for d in before} == before

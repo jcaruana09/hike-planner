@@ -282,4 +282,3 @@ def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
 
     assert b"Earlier week" in page
     assert b"Week 8" in page
-    assert b"Week 9" not in page

@@ -22,7 +22,7 @@ def shape(week: WeekView) -> tuple[object, ...]:
     )
 
 
-def test_moving_the_hike_date_keeps_past_ticked_and_edited_weeks() -> None:
+def test_moving_the_hike_keeps_started_weeks_and_moves_future_edited_ones() -> None:
     planner = planner_on(date(2027, 7, 15))  # weeks 1-10 of 16 have started
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     before = training(planner, plan.id)
@@ -167,3 +167,19 @@ def test_lengthening_after_training_starts_fills_the_new_past_weeks() -> None:
     planner.set_training(fresh.id, enabled=True, length_override=20, fitness_override=None)
     expected = training(planner, fresh.id).weeks
     assert [shape(w) for w in after.weeks[:4]] == [shape(w) for w in expected[:4]]
+
+
+def test_moving_the_hike_earlier_never_pushes_an_edited_week_onto_a_started_one() -> None:
+    planner = planner_on(date(2027, 5, 10))  # weeks from 1 and 8 May have started
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
+    week_of_22_may = training(planner, plan.id).weeks[3]
+    planner.update_week(week_of_22_may.id, [SessionEdit(SessionType.REST, note="Away")])
+
+    planner.update_plan(
+        plan.id, "Ben Nevis", PlanType.MUNRO, date(2027, 5, 29), pace_factor_override=None
+    )
+
+    after = training(planner, plan.id).weeks
+    assert not any(w.edited for w in after)  # it would land on 8 May, which has started
+    assert len({w.starts_on for w in after}) == len(after)

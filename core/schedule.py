@@ -7,6 +7,7 @@ the seven days just before the hike. Terms follow GLOSSARY.md.
 
 from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import NamedTuple
 
 from core.models import DEFAULT_TRAINING_WEEKS, Plan, TrainingSession, TrainingWeek
 from core.training import FitnessLevel, WeekSpec, generate_weeks, week_spec
@@ -20,12 +21,17 @@ def length(plan: Plan) -> int:
     return DEFAULT_TRAINING_WEEKS[plan.type]
 
 
-Inputs = tuple[bool, date, int, FitnessLevel]
+class Inputs(NamedTuple):
+    """Everything a schedule depends on. Reconcile only when these change."""
+
+    enabled: bool
+    start_date: date
+    length: int
+    fitness: FitnessLevel
 
 
 def inputs(plan: Plan, fitness: FitnessLevel) -> Inputs:
-    """Everything a schedule depends on. Reconcile only when these change."""
-    return plan.training_enabled, plan.start_date, length(plan), fitness
+    return Inputs(plan.training_enabled, plan.start_date, length(plan), fitness)
 
 
 def linked_hikes(week: TrainingWeek, others: Sequence[Plan]) -> list[Plan]:
@@ -71,30 +77,38 @@ def reconcile(
 
     # Judge every Week as it stands, before any dates move.
     history = [w for w in plan.weeks if is_history(w, today, others)]
+    started = {w for w in history if w.starts_on <= today}
     ticked = {w for w in history if has_ticks(w, today, others)}
     kept = set(history)
     reusable = sorted((w for w in plan.weeks if w not in kept), key=lambda w: w.starts_on)
     for week in history:
-        if week.starts_on > today:
+        if week not in started:
             week.starts_on += moved_by
 
     slots = _slot_starts(plan)
-    claimed = _claim_slots(slots, history, today)
+    claimed = _claim_slots(slots, history, started)
     # A future History week left without a Slot keeps its dates only if it has ticks;
     # edited-only weeks have nothing worth keeping once they're outside the schedule.
     on_grid = set(claimed.values())
-    history = [w for w in history if w in on_grid or w.starts_on <= today or w in ticked]
-    # Reuse the existing non-History Weeks, in order, so their ids survive; Weeks are
-    # only created or deleted when the number of free Slots changes.
-    weeks = list(history)
-    for number, starts_on in enumerate(slots, 1):
-        if number in claimed:
-            continue
-        week = reusable.pop(0) if reusable else TrainingWeek()
-        week.starts_on = starts_on
-        _fill(week, week_spec(number, len(slots), fitness))
-        weeks.append(week)
-    plan.weeks = sorted(weeks, key=lambda w: w.starts_on)
+    history = [w for w in history if w in on_grid or w in started or w in ticked]
+
+    # Reuse the existing non-History Weeks so their ids survive: first each one whose
+    # hike-relative position is still a free Slot, then the rest in date order. Weeks
+    # are only created or deleted when the number of free Slots changes.
+    free = {starts_on: n for n, starts_on in enumerate(slots, 1) if n not in claimed}
+    by_slot: dict[int, TrainingWeek] = {}
+    for week in list(reusable):
+        n = free.get(week.starts_on + moved_by)
+        if n is not None and n not in by_slot:
+            by_slot[n] = week
+            reusable.remove(week)
+    for n in sorted(free.values()):
+        if n not in by_slot:
+            by_slot[n] = reusable.pop(0) if reusable else TrainingWeek()
+    for n, week in by_slot.items():
+        week.starts_on = slots[n - 1]
+        _fill(week, week_spec(n, len(slots), fitness))
+    plan.weeks = sorted([*history, *by_slot.values()], key=lambda w: w.starts_on)
 
 
 def regenerate_from(
@@ -106,7 +120,7 @@ def regenerate_from(
     slots = _slot_starts(plan)
     if not 1 <= week_number <= len(slots):
         raise ValueError(f"week must be between 1 and {len(slots)}")
-    by_slot = _claim_slots(slots, plan.weeks, today)
+    by_slot = _claim_slots(slots, plan.weeks, _started(plan, today))
     targets = [
         by_slot[n]
         for n in range(week_number, len(slots) + 1)
@@ -118,11 +132,16 @@ def regenerate_from(
 
 def week_numbers(plan: Plan, today: date) -> dict[TrainingWeek, int]:
     """Each on-grid Week's number: the position of its Slot. Off-grid Weeks are absent."""
-    return {w: n for n, w in _claim_slots(_slot_starts(plan), plan.weeks, today).items()}
+    claimed = _claim_slots(_slot_starts(plan), plan.weeks, _started(plan, today))
+    return {w: n for n, w in claimed.items()}
 
 
 def first_slot_start(plan: Plan) -> date:
     return _slot_starts(plan)[0]
+
+
+def _started(plan: Plan, today: date) -> set[TrainingWeek]:
+    return {w for w in plan.weeks if w.starts_on <= today}
 
 
 def _slot_starts(plan: Plan) -> list[date]:
@@ -131,18 +150,18 @@ def _slot_starts(plan: Plan) -> list[date]:
 
 
 def _claim_slots(
-    slots: list[date], weeks: list[TrainingWeek], today: date
+    slots: list[date], weeks: list[TrainingWeek], started: set[TrainingWeek]
 ) -> dict[int, TrainingWeek]:
     """Which Week occupies each Slot (1-based). Started weeks claim first, as they can't
     move; each Week claims at most one Slot: the free one it overlaps most."""
     claimed: dict[int, TrainingWeek] = {}
-    ordered = sorted(weeks, key=lambda w: (w.starts_on > today, w.starts_on))
-    for week in ordered:
-        overlapping = [
+    for week in sorted(weeks, key=lambda w: (w not in started, w.starts_on)):
+        distances = [
             (abs((starts_on - week.starts_on).days), number)
             for number, starts_on in enumerate(slots, 1)
-            if abs((starts_on - week.starts_on).days) < 7 and number not in claimed
+            if number not in claimed
         ]
+        overlapping = [d for d in distances if d[0] < 7]
         if overlapping:
             claimed[min(overlapping)[1]] = week
     return claimed
