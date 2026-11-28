@@ -1,0 +1,22 @@
+<section id="altitude" class="card bg-base-100 shadow">
+  <div class="card-body gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="card-title">Altitude reminders</h2>
+      <span class="badge badge-ghost">{{ checklist.completed }}/{{ checklist.total }} done</span>
+    </div>
+    <div class="alert text-sm">ℹ {{ checklist.disclaimer }}</div>
+    <ul class="space-y-2">
+      {% for item in checklist.items %}
+      <li>
+        <label class="flex cursor-pointer items-start gap-2">
+          <input type="checkbox" class="checkbox checkbox-sm checkbox-success mt-0.5" name="ticked"
+                 {% if item.ticked %}checked{% endif %}
+                 hx-post="{{ url_for('tick_altitude', plan_id=plan_id, key=item.key) }}"
+                 hx-target="#altitude" hx-swap="outerHTML">
+          <span class="{{ 'line-through text-base-content/50' if item.ticked else '' }}">{{ item.text }}</span>
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>

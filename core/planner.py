@@ -1,0 +1,630 @@
+"""The planner service: the single public interface to hike-planner's domain logic."""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from core import schedule
+from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
+from core.gpx import GpxRoute, parse_gpx
+from core.models import (
+    TRAINING_ON_BY_DEFAULT,
+    AltitudeTick,
+    Base,
+    Plan,
+    PlanType,
+    Settings,
+    Stage,
+    TrainingSession,
+    TrainingWeek,
+)
+from core.training import (
+    DISCLAIMER,
+    FitnessLevel,
+    SessionEdit,
+    SessionType,
+)
+from core.naismith import naismith_hours
+
+
+class PlanNotFound(LookupError):
+    pass
+
+
+class StageNotFound(LookupError):
+    pass
+
+
+class SessionNotFound(LookupError):
+    pass
+
+
+class WeekNotFound(LookupError):
+    pass
+
+
+NO_ELEVATION_WARNING = "This GPX file has no elevation data. Enter the stage's ascent manually."
+
+
+@dataclass(frozen=True)
+class PlanSummary:
+    id: int
+    name: str
+    type: PlanType
+    start_date: date
+
+
+@dataclass(frozen=True)
+class SettingsView:
+    default_pace_factor: float
+    default_fitness: FitnessLevel
+
+
+@dataclass(frozen=True)
+class StageView:
+    id: int
+    number: int
+    distance_km: float
+    ascent_m: float
+    time_hours: float
+    source: str
+    warning: str | None
+    has_elevation_profile: bool
+
+
+@dataclass(frozen=True)
+class ProfileSegment:
+    stage_number: int
+    points: list[tuple[float, float]]
+    """(km from the start of the plan, elevation m)."""
+
+
+@dataclass(frozen=True)
+class Totals:
+    distance_km: float
+    ascent_m: float
+    time_hours: float
+    days: int
+
+
+@dataclass(frozen=True)
+class PlanDetail:
+    id: int
+    name: str
+    type: PlanType
+    start_date: date
+    pace_factor: float
+    pace_factor_override: float | None
+    stages: list[StageView]
+    totals: Totals
+
+
+@dataclass(frozen=True)
+class SessionView:
+    id: int | None
+    """None for a session that only exists because another hike falls in this week."""
+    type: SessionType
+    minutes: int | None
+    hours: float | None
+    pack_kg: float | None
+    note: str | None
+    ticked: bool
+    linked_plan: PlanSummary | None = None
+    """Another of the user's hikes that this long-hike session stands for."""
+
+
+@dataclass(frozen=True)
+class WeekView:
+    id: int
+    number: int | None
+    """The Week number: its Slot's position. None for a History week outside every Slot."""
+    earlier: bool
+    """An off-grid History week from before the schedule's first Slot."""
+    starts_on: date
+    ends_on: date
+    kind: str
+    edited: bool
+    sessions: list[SessionView]
+    completed: int
+    total: int
+
+
+@dataclass(frozen=True)
+class TrainingScheduleView:
+    length_weeks: int
+    length_override: int | None
+    fitness: FitnessLevel
+    fitness_override: FitnessLevel | None
+    weeks: list[WeekView]
+    completed: int
+    total: int
+    disclaimer: str
+
+
+@dataclass(frozen=True)
+class ChecklistItem:
+    key: str
+    text: str
+    ticked: bool
+
+
+@dataclass(frozen=True)
+class AltitudeChecklist:
+    items: list[ChecklistItem]
+    completed: int
+    total: int
+    disclaimer: str
+
+
+class Planner:
+    def __init__(self, engine: Engine, today: Callable[[], date] = date.today) -> None:
+        """`today` is the clock used to tell past training weeks from future ones."""
+        Base.metadata.create_all(engine)
+        self._sessions = sessionmaker(engine, expire_on_commit=False)
+        self._today = today
+
+    @classmethod
+    def in_memory(cls, today: Callable[[], date] = date.today) -> "Planner":
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
+        return cls(engine, today)
+
+    @classmethod
+    def from_url(cls, url: str, today: Callable[[], date] = date.today) -> "Planner":
+        return cls(create_engine(url), today)
+
+    # --- Settings --------------------------------------------------------
+
+    def get_settings(self) -> SettingsView:
+        with self._sessions.begin() as s:
+            settings = _settings(s)
+            return SettingsView(settings.default_pace_factor, settings.default_fitness)
+
+    def set_default_pace_factor(self, pace_factor: float) -> None:
+        if pace_factor <= 0:
+            raise ValueError("pace factor must be positive")
+        with self._sessions.begin() as s:
+            _settings(s).default_pace_factor = pace_factor
+
+    def set_default_fitness(self, fitness: FitnessLevel) -> None:
+        with self._sessions.begin() as s:
+            settings = _settings(s)
+            if settings.default_fitness == fitness:
+                return
+            settings.default_fitness = fitness
+            following = select(Plan).where(
+                Plan.training_enabled.is_(True), Plan.fitness_override.is_(None)
+            )
+            for plan in s.scalars(following):
+                schedule.reconcile(plan, fitness, self._today(), _other_plans(s, plan))
+
+    # --- Plans -----------------------------------------------------------
+
+    def create_plan(self, name: str, type: PlanType, start_date: date) -> PlanSummary:
+        with self._sessions.begin() as s:
+            plan = Plan(
+                name=name,
+                type=type,
+                start_date=start_date,
+                training_enabled=type in TRAINING_ON_BY_DEFAULT,
+            )
+            s.add(plan)
+            schedule.reconcile(plan, _fitness(s, plan), self._today(), others=[])
+            s.flush()
+            return _summary(plan)
+
+    def list_plans(self) -> list[PlanSummary]:
+        with self._sessions() as s:
+            plans = s.scalars(select(Plan).order_by(Plan.start_date, Plan.id))
+            return [_summary(p) for p in plans]
+
+    def get_plan(self, plan_id: int) -> PlanDetail:
+        with self._sessions.begin() as s:
+            return self._detail(_load_plan(s, plan_id), _settings(s))
+
+    def update_plan(
+        self,
+        plan_id: int,
+        name: str,
+        type: PlanType,
+        start_date: date,
+        pace_factor_override: float | None,
+    ) -> None:
+        """Edit a plan's details. A None pace override falls back to the personal default."""
+        if pace_factor_override is not None and pace_factor_override <= 0:
+            raise ValueError("pace factor must be positive")
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            before = schedule.inputs(plan, _fitness(s, plan))
+            moved_by = start_date - plan.start_date
+            plan.name, plan.type, plan.start_date = name, type, start_date
+            plan.pace_factor_override = pace_factor_override
+            self._reconcile_if_changed(s, plan, before, moved_by)
+
+    def delete_plan(self, plan_id: int) -> None:
+        with self._sessions.begin() as s:
+            s.delete(_load_plan(s, plan_id))
+
+    # --- Training ----------------------------------------------------------
+
+    def get_training_schedule(self, plan_id: int) -> TrainingScheduleView | None:
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            if not plan.training_enabled:
+                return None
+            today = self._today()
+            others = _other_plans(s, plan)
+            numbers = schedule.week_numbers(plan, today)
+            weeks = [_week_view(plan, w, numbers, others, today) for w in plan.weeks]
+            return TrainingScheduleView(
+                length_weeks=schedule.length(plan),
+                length_override=plan.training_weeks_override,
+                fitness=_fitness(s, plan),
+                fitness_override=plan.fitness_override,
+                weeks=weeks,
+                completed=sum(w.completed for w in weeks),
+                total=sum(w.total for w in weeks),
+                disclaimer=DISCLAIMER,
+            )
+
+    def get_week(self, week_id: int) -> WeekView:
+        with self._sessions() as s:
+            week = _load_week(s, week_id)
+            return self._single_week_view(s, week)
+
+    def update_week(self, week_id: int, sessions: list[SessionEdit]) -> WeekView:
+        """Replace one week's sessions and mark it edited. Sessions passed with an id keep
+        their tick; sessions left out are removed."""
+        with self._sessions.begin() as s:
+            week = _load_week(s, week_id)
+            existing = {x.id: x for x in week.sessions}
+            kept: list[TrainingSession] = []
+            for position, edit in enumerate(sessions):
+                session = existing.get(edit.id) if edit.id is not None else None
+                if session is None:
+                    session = TrainingSession(ticked=False)
+                session.position = position
+                session.type = edit.type
+                session.minutes = edit.minutes
+                session.hours = edit.hours
+                session.pack_kg = edit.pack_kg
+                session.note = edit.note or None
+                kept.append(session)
+            week.sessions = kept
+            week.edited = True
+            s.flush()
+            return self._single_week_view(s, week)
+
+    def regenerate_from(
+        self, plan_id: int, week_number: int, fitness: FitnessLevel | None = None
+    ) -> None:
+        """Restart progression at Week number N, e.g. after illness or a break.
+
+        N must be a numbered Slot (1..length). The non-History Weeks in Slots N and later
+        are rebuilt, in order, as a fresh schedule of that many weeks starting from the
+        given fitness level (default: the plan's). History weeks and Slots before N are
+        untouched.
+        """
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            schedule.regenerate_from(
+                plan,
+                week_number,
+                fitness or _fitness(s, plan),
+                self._today(),
+                _other_plans(s, plan),
+            )
+
+    def tick_session(self, session_id: int, ticked: bool) -> WeekView:
+        """Tick or untick a training session; returns its updated week."""
+        with self._sessions.begin() as s:
+            session = _load_session(s, session_id)
+            session.ticked = ticked
+            week = session.week
+            return self._single_week_view(s, week)
+
+    def set_training(
+        self,
+        plan_id: int,
+        enabled: bool,
+        length_override: int | None,
+        fitness_override: FitnessLevel | None,
+    ) -> None:
+        """Set a plan's training settings together and reconcile its schedule once.
+
+        A None length uses the plan type's default; a None fitness uses the personal default.
+        """
+        if length_override is not None and not 1 <= length_override <= 52:
+            raise ValueError("training length must be between 1 and 52 weeks")
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            before = schedule.inputs(plan, _fitness(s, plan))
+            plan.training_enabled = enabled
+            plan.training_weeks_override = length_override
+            plan.fitness_override = fitness_override
+            self._reconcile_if_changed(s, plan, before)
+
+    def _reconcile_if_changed(
+        self,
+        s: Session,
+        plan: Plan,
+        before: schedule.Inputs,
+        moved_by: timedelta = timedelta(0),
+    ) -> None:
+        fitness = _fitness(s, plan)
+        if schedule.inputs(plan, fitness) != before:
+            schedule.reconcile(plan, fitness, self._today(), _other_plans(s, plan), moved_by)
+
+    def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
+        plan, today = week.plan, self._today()
+        numbers = schedule.week_numbers(plan, today)
+        return _week_view(plan, week, numbers, _other_plans(s, plan), today)
+
+    # --- Altitude reminders --------------------------------------------------
+
+    def altitude_checklist(self, plan_id: int) -> AltitudeChecklist | None:
+        """The altitude reminders checklist; only expedition plans have one."""
+        with self._sessions() as s:
+            plan = _load_plan(s, plan_id)
+            if plan.type != PlanType.EXPEDITION:
+                return None
+            ticked = {t.item_key for t in plan.altitude_ticks}
+            items = [ChecklistItem(k, text, k in ticked) for k, text in ALTITUDE_REMINDERS]
+            return AltitudeChecklist(
+                items=items,
+                completed=sum(i.ticked for i in items),
+                total=len(items),
+                disclaimer=ALTITUDE_DISCLAIMER,
+            )
+
+    def tick_altitude_item(self, plan_id: int, key: str, ticked: bool) -> None:
+        if key not in ALTITUDE_KEYS:
+            raise ValueError(f"unknown altitude reminder: {key}")
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            existing = next((t for t in plan.altitude_ticks if t.item_key == key), None)
+            if ticked and existing is None:
+                plan.altitude_ticks.append(AltitudeTick(item_key=key))
+            elif not ticked and existing is not None:
+                plan.altitude_ticks.remove(existing)
+
+    # --- Stages ----------------------------------------------------------
+
+    def add_manual_stage(self, plan_id: int, distance_km: float, ascent_m: float) -> None:
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            plan.stages.append(
+                Stage(position=len(plan.stages), distance_km=distance_km, ascent_m=ascent_m)
+            )
+
+    def add_gpx_stage(self, plan_id: int, gpx: bytes) -> StageView:
+        route = parse_gpx(gpx)
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            stage = Stage(position=len(plan.stages), distance_km=0.0, ascent_m=0.0)
+            _apply_route(stage, route)
+            plan.stages.append(stage)
+            s.flush()
+            return next(v for v in self._detail(plan, _settings(s)).stages if v.id == stage.id)
+
+    def replace_stage_gpx(self, stage_id: int, gpx: bytes) -> None:
+        route = parse_gpx(gpx)
+        with self._sessions.begin() as s:
+            _apply_route(_load_stage(s, stage_id), route)
+
+    def set_stage_ascent(self, stage_id: int, ascent_m: float) -> None:
+        """Enter ascent by hand, e.g. for a GPX stage whose file had no elevation data."""
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stage.ascent_m = ascent_m
+            stage.elevation_missing = False
+
+    def update_manual_stage(self, stage_id: int, distance_km: float, ascent_m: float) -> None:
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stage.distance_km, stage.ascent_m = distance_km, ascent_m
+
+    def move_stage(self, stage_id: int, to_number: int) -> None:
+        """Move a stage to a 1-based position within its plan; others shift to make room."""
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            stages = list(stage.plan.stages)
+            stages.remove(stage)
+            stages.insert(max(0, min(to_number - 1, len(stages))), stage)
+            _renumber(stages)
+
+    def delete_stage(self, stage_id: int) -> None:
+        with self._sessions.begin() as s:
+            stage = _load_stage(s, stage_id)
+            plan = stage.plan
+            plan.stages.remove(stage)
+            _renumber(plan.stages)
+
+    def elevation_profile(self, plan_id: int) -> list[ProfileSegment]:
+        """Elevation of each GPX stage against cumulative plan distance.
+
+        Stages without elevation data (manual or elevation-less GPX) are left out,
+        but their distance still advances the x-axis so later stages line up with totals.
+        """
+        with self._sessions() as s:
+            plan = _load_plan(s, plan_id)
+            segments = []
+            offset_km = 0.0
+            for number, stage in enumerate(plan.stages, 1):
+                if stage.profile_json is not None:
+                    points = [(offset_km + km, ele) for km, ele in json.loads(stage.profile_json)]
+                    segments.append(ProfileSegment(number, points))
+                offset_km += stage.distance_km
+            return segments
+
+    # --- Internals -------------------------------------------------------
+
+    def _detail(self, plan: Plan, settings: Settings) -> PlanDetail:
+        pace = (
+            plan.pace_factor_override
+            if plan.pace_factor_override is not None
+            else settings.default_pace_factor
+        )
+        stages = [
+            StageView(
+                id=st.id,
+                number=i,
+                distance_km=st.distance_km,
+                ascent_m=st.ascent_m,
+                time_hours=naismith_hours(st.distance_km, st.ascent_m, pace),
+                source=st.source,
+                warning=NO_ELEVATION_WARNING if st.elevation_missing else None,
+                has_elevation_profile=st.profile_json is not None,
+            )
+            for i, st in enumerate(plan.stages, 1)
+        ]
+        totals = Totals(
+            distance_km=sum(st.distance_km for st in stages),
+            ascent_m=sum(st.ascent_m for st in stages),
+            time_hours=sum(st.time_hours for st in stages),
+            days=len(stages),
+        )
+        return PlanDetail(
+            id=plan.id,
+            name=plan.name,
+            type=plan.type,
+            start_date=plan.start_date,
+            pace_factor=pace,
+            pace_factor_override=plan.pace_factor_override,
+            stages=stages,
+            totals=totals,
+        )
+
+
+def _settings(s: Session) -> Settings:
+    settings = s.get(Settings, 1)
+    if settings is None:
+        settings = Settings(id=1, default_pace_factor=1.0, default_fitness=FitnessLevel.REGULAR)
+        s.add(settings)
+    return settings
+
+
+def _load_plan(s: Session, plan_id: int) -> Plan:
+    plan = s.get(Plan, plan_id)
+    if plan is None:
+        raise PlanNotFound(plan_id)
+    return plan
+
+
+def _load_stage(s: Session, stage_id: int) -> Stage:
+    stage = s.get(Stage, stage_id)
+    if stage is None:
+        raise StageNotFound(stage_id)
+    return stage
+
+
+def _apply_route(stage: Stage, route: GpxRoute) -> None:
+    stage.source = "gpx"
+    stage.distance_km = route.distance_km
+    stage.ascent_m = route.ascent_m if route.ascent_m is not None else 0.0
+    stage.elevation_missing = route.ascent_m is None
+    stage.profile_json = json.dumps(route.profile) if route.profile else None
+
+
+def _load_week(s: Session, week_id: int) -> TrainingWeek:
+    week = s.get(TrainingWeek, week_id)
+    if week is None:
+        raise WeekNotFound(week_id)
+    return week
+
+
+def _load_session(s: Session, session_id: int) -> TrainingSession:
+    session = s.get(TrainingSession, session_id)
+    if session is None:
+        raise SessionNotFound(session_id)
+    return session
+
+
+def _other_plans(s: Session, plan: Plan) -> list[Plan]:
+    """The user's other Plans, in date order: candidates for Linked hikes."""
+    return list(
+        s.scalars(select(Plan).where(Plan.id != plan.id).order_by(Plan.start_date, Plan.id))
+    )
+
+
+def _week_view(
+    plan: Plan,
+    week: TrainingWeek,
+    numbers: dict[TrainingWeek, int],
+    others: list[Plan],
+    today: date,
+) -> WeekView:
+    number = numbers.get(week)
+    earlier = number is None and week.starts_on < schedule.first_slot_start(plan)
+    ends_on = week.starts_on + timedelta(days=6)
+    sessions = [
+        SessionView(
+            id=x.id,
+            type=x.type,
+            minutes=x.minutes,
+            hours=x.hours,
+            pack_kg=x.pack_kg,
+            note=x.note,
+            ticked=x.ticked,
+        )
+        for x in week.sessions
+    ]
+    for hike in schedule.linked_hikes(week, others):
+        done, linked_plan = schedule.hike_done(hike, today), _summary(hike)
+        slot = next(
+            (
+                i
+                for i, x in enumerate(sessions)
+                if x.type == SessionType.LONG_HIKE and x.linked_plan is None
+            ),
+            None,
+        )
+        if slot is None:
+            sessions.append(
+                SessionView(
+                    id=None,
+                    type=SessionType.LONG_HIKE,
+                    minutes=None,
+                    hours=None,
+                    pack_kg=None,
+                    note=None,
+                    ticked=done,
+                    linked_plan=linked_plan,
+                )
+            )
+        else:
+            x = sessions[slot]
+            sessions[slot] = replace(x, ticked=x.ticked or done, linked_plan=linked_plan)
+    return WeekView(
+        id=week.id,
+        number=number,
+        earlier=earlier,
+        starts_on=week.starts_on,
+        ends_on=ends_on,
+        kind=week.kind,
+        edited=week.edited,
+        sessions=sessions,
+        completed=sum(x.ticked for x in sessions),
+        total=len(sessions),
+    )
+
+
+def _fitness(s: Session, plan: Plan) -> FitnessLevel:
+    if plan.fitness_override is not None:
+        return plan.fitness_override
+    return _settings(s).default_fitness
+
+
+def _renumber(stages: list[Stage]) -> None:
+    for position, stage in enumerate(stages):
+        stage.position = position
+
+
+def _summary(plan: Plan) -> PlanSummary:
+    return PlanSummary(plan.id, plan.name, plan.type, plan.start_date)

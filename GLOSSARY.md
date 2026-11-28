@@ -1,0 +1,43 @@
+# Hike Planner
+
+Personal planning for hikes: their route data and timings, and the training that leads up to them.
+
+## Hikes
+
+**Plan**:
+One hike the user is planning, with a type, a start date and one or more **Stages**.
+_Avoid_: Hike (in code and docs), trip
+
+**Stage**:
+One ordered leg of a **Plan**, usually one day's walking, with a distance and an ascent.
+_Avoid_: Day, leg
+
+## Training
+
+**Training schedule**:
+The run of **Weeks** that leads up to a **Plan**'s start date, laid out on **Slots**.
+_Avoid_: Training plan (as a noun for the stored weeks), programme
+
+**Slot**:
+A seven-day position in a **Training schedule**, counted back in whole weeks from the **Plan**'s start date.
+_Avoid_: Week position
+
+**Week**:
+One week of a **Training schedule**, holding its **Sessions** and its kind (build, deload or taper).
+_Avoid_: Training week
+
+**Week number**:
+The position of a **Week**'s **Slot**: week 1 is the earliest **Slot** and the last number is the **Slot** just before the **Plan** starts. A **History week** that sits outside every **Slot** has no number.
+_Avoid_: Week index
+
+**Session**:
+One planned piece of training within a **Week**, such as strength, cardio or a long hike, which the user can tick off.
+_Avoid_: Workout, exercise
+
+**History week**:
+A **Week** that must survive any change to its **Training schedule**: it has started, has a ticked **Session** (including a completed **Linked hike**), or the user has edited it.
+_Avoid_: Locked week, kept week
+
+**Linked hike**:
+Another **Plan** whose start date falls inside a **Week**, shown as that week's long-hike **Session** and ticked once that hike is over.
+_Avoid_: Overlapping hike

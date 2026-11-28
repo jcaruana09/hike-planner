@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="alert alert-warning">
+  <span>{{ message or "That input wasn't valid. Go back and check the values." }}</span>
+  <a class="link" href="javascript:history.back()">Go back</a>
+</div>
+{% endblock %}

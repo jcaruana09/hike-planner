@@ -1,0 +1,49 @@
+{% macro session_label(s) -%}
+  {{ s.type.label }}
+  {%- if s.minutes %} · {{ s.minutes }} min{% endif %}
+  {%- if s.hours %} · {{ s.hours|hours }}{% endif %}
+  {%- if s.pack_kg %} · {{ s.pack_kg|num }} kg pack{% endif %}
+{%- endmacro %}
+
+<div class="rounded-box border p-3 {{ 'border-success bg-success/5' if week.total and week.completed == week.total else 'border-base-300' }}" id="week-{{ week.id }}">
+  <div class="mb-2 flex items-baseline justify-between gap-2">
+    <h3 class="font-semibold">{% include "_week_title.html" %}</h3>
+    <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
+  </div>
+  <div class="mb-2 flex flex-wrap items-center gap-2">
+    <span class="badge badge-sm badge-ghost">{{ week.completed }}/{{ week.total }} done</span>
+    {% if week.kind != 'build' %}
+    <span class="badge badge-sm {{ 'badge-info' if week.kind == 'deload' else 'badge-accent' }}">{{ week.kind|capitalize }}</span>
+    {% endif %}
+    {% if week.edited %}<span class="badge badge-sm badge-warning">Edited</span>{% endif %}
+    <button class="btn btn-ghost btn-xs ml-auto"
+            hx-get="{{ url_for('edit_week_form', plan_id=plan_id, week_id=week.id) }}"
+            hx-target="#week-{{ week.id }}" hx-swap="outerHTML">Edit</button>
+  </div>
+  <ul class="space-y-1">
+    {% for s in week.sessions %}
+    <li>
+      <label class="flex items-start gap-2 text-sm {{ 'cursor-pointer' if s.id is not none else '' }}">
+        {% if s.id is not none %}
+        <input type="checkbox" class="checkbox checkbox-sm checkbox-success mt-0.5" name="ticked"
+               {% if s.ticked %}checked{% endif %}
+               hx-post="{{ url_for('tick_session', plan_id=plan_id, session_id=s.id) }}"
+               hx-target="#week-{{ week.id }}" hx-swap="outerHTML">
+        {% else %}
+        <input type="checkbox" class="checkbox checkbox-sm checkbox-success mt-0.5" {% if s.ticked %}checked{% endif %} disabled
+               title="Ticked automatically once the hike is done">
+        {% endif %}
+        <span class="{{ 'line-through text-base-content/50' if s.ticked else '' }}">
+          {%- if s.linked_plan -%}
+          {{ s.type.label }} · <a class="link link-primary" href="{{ url_for('plan_page', plan_id=s.linked_plan.id) }}">{{ s.linked_plan.name }}</a>
+          <span class="text-xs text-base-content/60">({{ s.linked_plan.start_date.strftime('%a %d %b') }})</span>
+          {%- else -%}
+          {{ session_label(s) }}
+          {%- endif -%}
+          {% if s.note %}<span class="block text-xs text-base-content/60">{{ s.note }}</span>{% endif %}
+        </span>
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+</div>

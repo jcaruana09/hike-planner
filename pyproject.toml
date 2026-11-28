@@ -1,0 +1,31 @@
+[project]
+name = "hike-planner"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1",
+    "sqlalchemy>=2.0",
+    "gpxpy>=1.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "mypy>=1.10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.mypy]
+packages = ["core", "web"]
+strict = true
+ignore_missing_imports = true
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["core", "web"]
+
+[tool.setuptools.package-data]
+web = ["templates/*.html"]

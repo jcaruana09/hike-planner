@@ -1,0 +1,284 @@
+"""Wiring-only smoke tests. Domain behaviour is tested through the Planner in tests/core."""
+
+from datetime import date
+
+import pytest
+from flask.testing import FlaskClient
+
+from core import PlanType, Planner
+from web import create_app
+
+
+@pytest.fixture
+def planner() -> Planner:
+    return Planner.in_memory()
+
+
+@pytest.fixture
+def client(planner: Planner) -> FlaskClient:
+    return create_app(planner).test_client()
+
+
+def test_plan_list_page_renders(client: FlaskClient, planner: Planner) -> None:
+    planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert b"Kilimanjaro" in response.data
+
+
+def test_plan_page_renders_stages_and_totals(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("West Highland Way", PlanType.UK_TRAIL, date(2027, 5, 1))
+    planner.add_manual_stage(plan.id, distance_km=10, ascent_m=600)
+
+    response = client.get(f"/plans/{plan.id}")
+
+    assert response.status_code == 200
+    assert b"West Highland Way" in response.data
+    assert b"3h 00m" in response.data
+
+
+def test_creating_a_plan_via_form_redirects_to_it(client: FlaskClient, planner: Planner) -> None:
+    response = client.post(
+        "/plans", data={"name": "Ben Nevis", "type": "munro", "start_date": "2027-06-12"}
+    )
+
+    assert response.status_code == 302
+    assert [p.name for p in planner.list_plans()] == ["Ben Nevis"]
+
+
+def test_editing_a_plan_via_form_saves_details_and_pace_override(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kili", PlanType.THRU_HIKE, date(2027, 9, 1))
+
+    response = client.post(
+        f"/plans/{plan.id}/edit",
+        data={
+            "name": "Kilimanjaro",
+            "type": "expedition",
+            "start_date": "2027-09-15",
+            "pace_factor_override": "1.5",
+        },
+    )
+
+    assert response.status_code == 302
+    detail = planner.get_plan(plan.id)
+    assert (detail.name, detail.pace_factor_override) == ("Kilimanjaro", 1.5)
+
+
+def test_stage_controls_move_and_delete_stages(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Skye Trail", PlanType.UK_TRAIL, date(2027, 5, 20))
+    planner.add_manual_stage(plan.id, distance_km=1, ascent_m=0)
+    planner.add_manual_stage(plan.id, distance_km=2, ascent_m=0)
+    first, second = (s.id for s in planner.get_plan(plan.id).stages)
+
+    client.post(f"/plans/{plan.id}/stages/{second}/move", data={"to_number": "1"})
+    client.post(f"/plans/{plan.id}/stages/{first}/delete")
+
+    assert [s.id for s in planner.get_plan(plan.id).stages] == [second]
+    assert client.get(f"/plans/{plan.id}").status_code == 200
+
+
+def test_uploading_gpx_adds_a_stage_and_shows_no_elevation_warning(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from io import BytesIO
+    from pathlib import Path
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "no_elevation.gpx"
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/stages/gpx",
+        data={"gpx": (BytesIO(fixture.read_bytes()), "route.gpx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert len(planner.get_plan(plan.id).stages) == 1
+    assert b"no elevation data" in client.get(f"/plans/{plan.id}").data
+
+
+def test_uploading_an_invalid_gpx_shows_an_error(client: FlaskClient, planner: Planner) -> None:
+    from io import BytesIO
+
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/stages/gpx",
+        data={"gpx": (BytesIO(b"nope"), "route.gpx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert b"GPX" in response.data
+
+
+def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from pathlib import Path
+
+    climb = (Path(__file__).parent.parent / "fixtures" / "climb.gpx").read_bytes()
+    with_gpx = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.add_gpx_stage(with_gpx.id, climb)
+    manual_only = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.add_manual_stage(manual_only.id, distance_km=10, ascent_m=1000)
+
+    assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}").data
+    assert b'id="elevation-chart"' not in client.get(f"/plans/{manual_only.id}").data
+
+
+def test_plan_page_shows_training_checklist_with_guidance_note(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+
+    page = client.get(f"/plans/{plan.id}").data
+
+    assert b"Week 16" in page
+    assert b"not medical advice" in page
+
+
+def test_training_settings_form_updates_toggle_length_and_fitness(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from core import FitnessLevel
+
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/training",
+        data={"enabled": "on", "length_override": "8", "fitness_override": "fit"},
+    )
+
+    assert response.status_code == 302
+    training = planner.get_training_schedule(plan.id)
+    assert training is not None
+    assert (training.length_weeks, training.fitness) == (8, FitnessLevel.FIT)
+
+    client.post(f"/plans/{plan.id}/training", data={"length_override": "", "fitness_override": ""})
+    assert planner.get_training_schedule(plan.id) is None
+
+
+def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Planner) -> None:
+    from core import FitnessLevel
+
+    client.post("/settings", data={"default_pace_factor": "1.1", "default_fitness": "beginner"})
+
+    assert planner.get_settings().default_fitness == FitnessLevel.BEGINNER
+
+
+def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    training = planner.get_training_schedule(plan.id)
+    assert training is not None
+    week = training.weeks[0]
+
+    response = client.post(
+        f"/plans/{plan.id}/sessions/{week.sessions[0].id}/tick",
+        data={"ticked": "on"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert f'id="week-{week.id}"'.encode() in response.data
+    assert b"1/5" in response.data
+    assert b"<html" not in response.data
+    assert b'id="training-progress"' in response.data
+
+
+def test_week_edit_form_saves_sessions_and_returns_edited_week(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    training = planner.get_training_schedule(plan.id)
+    assert training is not None
+    week = training.weeks[0]
+
+    form = client.get(f"/plans/{plan.id}/weeks/{week.id}/edit", headers={"HX-Request": "true"})
+    assert form.status_code == 200
+    assert b"<form" in form.data
+
+    response = client.post(
+        f"/plans/{plan.id}/weeks/{week.id}",
+        data={
+            "rows": "3",
+            "id-0": str(week.sessions[0].id), "type-0": "strength",
+            "type-1": "cardio", "minutes-1": "40", "note-1": "Hills",
+            "id-2": str(week.sessions[1].id), "type-2": "cardio", "minutes-2": "45", "remove-2": "on",
+        },
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert b"Edited" in response.data
+    updated = planner.get_training_schedule(plan.id)
+    assert updated is not None
+    assert [(s.type.value, s.minutes, s.note) for s in updated.weeks[0].sessions] == [
+        ("strength", None, None),
+        ("cardio", 40, "Hills"),
+    ]
+
+
+def test_regenerate_form_restarts_from_the_given_week(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+
+    response = client.post(
+        f"/plans/{plan.id}/training/regenerate", data={"week_number": "9", "fitness": "beginner"}
+    )
+
+    assert response.status_code == 302
+    training = planner.get_training_schedule(plan.id)
+    assert training is not None
+    assert [s.minutes for s in training.weeks[8].sessions] == [None, 30, 30]
+
+
+def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from core import FitnessLevel
+
+    planner.set_default_fitness(FitnessLevel.BEGINNER)  # overlap adds a session without an id
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.get(f"/plans/{kili.id}")
+
+    assert response.status_code == 200
+    assert b"Ben Nevis" in response.data
+
+
+def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
+    client: FlaskClient, planner: Planner
+) -> None:
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    assert b"Altitude reminders" in client.get(f"/plans/{kili.id}").data
+    assert b"Altitude reminders" not in client.get(f"/plans/{munro.id}").data
+    checklist = planner.altitude_checklist(kili.id)
+    assert checklist is not None
+
+    response = client.post(
+        f"/plans/{kili.id}/altitude/{checklist.items[0].key}",
+        data={"ticked": "on"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert b'id="altitude"' in response.data
+    assert f"1/{checklist.total} done".encode() in response.data
+
+
+def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
+    planner = Planner.in_memory(today=lambda: date(2027, 6, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
+
+    page = client.get(f"/plans/{plan.id}").data
+
+    assert b"Earlier week" in page
+    assert b"Week 8" in page

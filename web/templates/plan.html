@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}{{ plan.name }} · Hike Planner{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-baseline gap-3">
+  <h1 class="text-3xl font-bold">{{ plan.name }}</h1>
+  <span class="badge badge-primary">{{ plan.type.label }}</span>
+  <span class="text-base-content/70">Starts {{ plan.start_date.strftime('%a %d %b %Y') }}</span>
+  <span class="text-base-content/70">· Pace ×{{ plan.pace_factor }}{% if plan.pace_factor_override is none %} (personal default){% endif %}</span>
+</div>
+
+<div class="stats stats-vertical w-full bg-base-100 shadow sm:stats-horizontal">
+  <div class="stat"><div class="stat-title">Distance</div><div class="stat-value text-2xl">{{ plan.totals.distance_km|num }} km</div></div>
+  <div class="stat"><div class="stat-title">Ascent</div><div class="stat-value text-2xl">{{ plan.totals.ascent_m|num }} m</div></div>
+  <div class="stat"><div class="stat-title">Time</div><div class="stat-value text-2xl">{{ plan.totals.time_hours|hours }}</div></div>
+  <div class="stat"><div class="stat-title">Days</div><div class="stat-value text-2xl">{{ plan.totals.days }}</div></div>
+</div>
+
+{% if profile %}
+<section class="card bg-base-100 shadow">
+  <div class="card-body">
+    <h2 class="card-title">Elevation profile</h2>
+    <div class="relative h-64 w-full"><canvas id="elevation-chart" aria-label="Elevation profile" role="img"></canvas></div>
+    <p class="text-xs text-base-content/60">From GPX stages. Manual stages count in the totals but have no profile, so they show as gaps.</p>
+  </div>
+</section>
+<script type="application/json" id="elevation-data">{{ profile|tojson }}</script>
+<script>
+  (() => {
+    const palette = ["#059669", "#2563eb", "#d97706", "#7c3aed", "#db2777", "#0891b2"];
+    const datasets = JSON.parse(document.getElementById("elevation-data").textContent).map((d, i) => ({
+      ...d,
+      showLine: true,
+      fill: "origin",
+      pointRadius: 0,
+      borderWidth: 2,
+      tension: 0.2,
+      borderColor: palette[i % palette.length],
+      backgroundColor: palette[i % palette.length] + "33",
+    }));
+    new Chart(document.getElementById("elevation-chart"), {
+      type: "scatter",
+      data: { datasets },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: "nearest", intersect: false },
+        plugins: {
+          legend: { display: datasets.length > 1 },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} m at ${ctx.parsed.x.toFixed(1)} km`,
+            },
+          },
+        },
+        scales: {
+          x: { type: "linear", title: { display: true, text: "Distance (km)" }, min: 0 },
+          y: { title: { display: true, text: "Elevation (m)" } },
+        },
+      },
+    });
+  })();
+</script>
+{% endif %}
+
+<section class="card bg-base-100 shadow">
+  <div class="card-body">
+    <h2 class="card-title">Stages</h2>
+    {% if plan.stages %}
+    <div class="overflow-x-auto">
+      <table class="table">
+        <thead><tr><th>Day</th><th>Source</th><th>Distance (km)</th><th>Ascent (m)</th><th>Time</th><th></th></tr></thead>
+        <tbody>
+          {% for stage in plan.stages %}
+          {% set base = '/plans/' ~ plan.id ~ '/stages/' ~ stage.id %}
+          {% set is_gpx = stage.source == 'gpx' %}
+          <tr>
+            <td class="font-medium">{{ stage.number }}</td>
+            <td><span class="badge badge-ghost badge-sm">{{ 'GPX' if is_gpx else 'Manual' }}</span></td>
+            {% if is_gpx %}
+            <td>{{ stage.distance_km|num }}</td>
+            <td>
+              {% if stage.warning %}
+              <input form="stage-{{ stage.id }}" class="input input-bordered input-warning input-sm w-24" type="number" name="ascent_m" step="1" min="0" placeholder="Ascent" required>
+              {% else %}{{ stage.ascent_m|num }}{% endif %}
+            </td>
+            {% else %}
+            <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="distance_km" step="0.1" min="0" value="{{ stage.distance_km|num }}" required></td>
+            <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="ascent_m" step="1" min="0" value="{{ stage.ascent_m|num }}" required></td>
+            {% endif %}
+            <td>{{ stage.time_hours|hours }}</td>
+            <td>
+              <div class="join">
+                {% if not is_gpx or stage.warning %}
+                <form id="stage-{{ stage.id }}" method="post" action="{{ base }}/{{ 'ascent' if is_gpx else 'edit' }}"><button class="btn btn-sm join-item" title="Save stage">Save</button></form>
+                {% endif %}
+                {% if is_gpx %}
+                <form method="post" action="{{ base }}/gpx" enctype="multipart/form-data">
+                  <label class="btn btn-sm join-item" title="Replace this stage's GPX">Replace GPX<input type="file" name="gpx" accept=".gpx" class="hidden" onchange="this.form.submit()"></label>
+                </form>
+                {% endif %}
+                <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number - 1 }}"><button class="btn btn-sm join-item" title="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
+                <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number + 1 }}"><button class="btn btn-sm join-item" title="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+                <form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete stage {{ stage.number }}?')"><button class="btn btn-sm btn-error btn-outline join-item" title="Delete stage">✕</button></form>
+              </div>
+            </td>
+          </tr>
+          {% if stage.warning %}
+          <tr><td colspan="6" class="pt-0"><div class="alert alert-warning py-2 text-sm">⚠ Day {{ stage.number }}: {{ stage.warning }}</div></td></tr>
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-base-content/70">No stages yet.</p>
+    {% endif %}
+
+    <div class="divider">Add a stage</div>
+    <form class="flex flex-wrap items-end gap-3" method="post" enctype="multipart/form-data" action="{{ url_for('add_gpx_stage', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Upload GPX</span>
+        <input class="file-input file-input-bordered w-72 max-w-full" type="file" name="gpx" accept=".gpx" required>
+      </label>
+      <button class="btn btn-primary">Add from GPX</button>
+    </form>
+    <p class="text-sm text-base-content/60">…or enter it manually (e.g. from an operator itinerary):</p>
+    <form class="flex flex-wrap items-end gap-3" method="post" action="{{ url_for('add_stage', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Distance (km)</span>
+        <input class="input input-bordered w-36" type="number" name="distance_km" step="0.1" min="0" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Ascent (m)</span>
+        <input class="input input-bordered w-36" type="number" name="ascent_m" step="1" min="0" required>
+      </label>
+      <button class="btn btn-outline">Add manual stage</button>
+    </form>
+  </div>
+</section>
+
+{% include "_training.html" %}
+
+{% if checklist %}{% with plan_id=plan.id %}{% include "_altitude.html" %}{% endwith %}{% endif %}
+
+<details class="collapse collapse-arrow bg-base-100 shadow">
+  <summary class="collapse-title font-semibold">Edit plan</summary>
+  <div class="collapse-content">
+    <form class="grid gap-3 sm:grid-cols-2" method="post" action="{{ url_for('edit_plan', plan_id=plan.id) }}">
+      <label class="form-control">
+        <span class="label-text">Name</span>
+        <input class="input input-bordered" name="name" value="{{ plan.name }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Type</span>
+        <select class="select select-bordered" name="type">
+          {% for t in plan_types %}<option value="{{ t.value }}" {% if t == plan.type %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Start date</span>
+        <input class="input input-bordered" type="date" name="start_date" value="{{ plan.start_date.isoformat() }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Pace factor for this plan</span>
+        <input class="input input-bordered" type="number" name="pace_factor_override" step="0.05" min="0.1"
+               value="{{ plan.pace_factor_override if plan.pace_factor_override is not none else '' }}" placeholder="Personal default">
+        <span class="label-text-alt mt-1">Leave blank to use your personal default.</span>
+      </label>
+      <div class="sm:col-span-2"><button class="btn btn-primary">Save plan</button></div>
+    </form>
+    <form class="mt-4" method="post" action="{{ url_for('delete_plan', plan_id=plan.id) }}" onsubmit="return confirm('Delete this plan and all its stages?')">
+      <button class="btn btn-error btn-outline btn-sm">Delete plan</button>
+    </form>
+  </div>
+</details>
+{% endblock %}

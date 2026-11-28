@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="grid gap-6 md:grid-cols-3">
+  <section class="card bg-base-100 shadow md:col-span-2">
+    <div class="card-body">
+      <h1 class="card-title text-2xl">My plans</h1>
+      {% if plans %}
+      <div class="overflow-x-auto">
+        <table class="table">
+          <thead><tr><th>Plan</th><th>Type</th><th>Start date</th></tr></thead>
+          <tbody>
+            {% for plan in plans %}
+            <tr class="hover">
+              <td><a class="link link-primary font-medium" href="{{ url_for('plan_page', plan_id=plan.id) }}">{{ plan.name }}</a></td>
+              <td><span class="badge badge-outline">{{ plan.type.label }}</span></td>
+              <td>{{ plan.start_date.strftime('%a %d %b %Y') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="text-base-content/70">No plans yet. Create your first hike.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="space-y-6">
+    <section class="card bg-base-100 shadow">
+      <form class="card-body gap-3" method="post" action="{{ url_for('create_plan') }}">
+        <h2 class="card-title">New plan</h2>
+        <label class="form-control">
+          <span class="label-text">Name</span>
+          <input class="input input-bordered" name="name" required>
+        </label>
+        <label class="form-control">
+          <span class="label-text">Type</span>
+          <select class="select select-bordered" name="type">
+            {% for t in plan_types %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+          </select>
+        </label>
+        <label class="form-control">
+          <span class="label-text">Start date</span>
+          <input class="input input-bordered" type="date" name="start_date" required>
+        </label>
+        <button class="btn btn-primary">Create plan</button>
+      </form>
+    </section>
+
+    <section class="card bg-base-100 shadow">
+      <form class="card-body gap-3" method="post" action="{{ url_for('update_settings') }}">
+        <h2 class="card-title">Personal settings</h2>
+        <label class="form-control">
+          <span class="label-text">Default pace factor</span>
+          <input class="input input-bordered" type="number" name="default_pace_factor" step="0.05" min="0.1"
+                 value="{{ settings.default_pace_factor }}" required>
+          <span class="label-text-alt mt-1">Multiplies Naismith times. 1.0 = standard pace.</span>
+        </label>
+        <label class="form-control">
+          <span class="label-text">Starting fitness level</span>
+          <select class="select select-bordered" name="default_fitness">
+            {% for f in fitness_levels %}<option value="{{ f.value }}" {% if f == settings.default_fitness %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+          </select>
+          <span class="label-text-alt mt-1">Sets week 1 volume of training.</span>
+        </label>
+        <button class="btn btn-outline">Save</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}
