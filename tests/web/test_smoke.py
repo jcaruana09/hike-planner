@@ -114,3 +114,18 @@ def test_uploading_an_invalid_gpx_shows_an_error(client: FlaskClient, planner: P
 
     assert response.status_code == 400
     assert b"GPX" in response.data
+
+
+def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from pathlib import Path
+
+    climb = (Path(__file__).parent.parent / "fixtures" / "climb.gpx").read_bytes()
+    with_gpx = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.add_gpx_stage(with_gpx.id, climb)
+    manual_only = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.add_manual_stage(manual_only.id, distance_km=10, ascent_m=1000)
+
+    assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}").data
+    assert b'id="elevation-chart"' not in client.get(f"/plans/{manual_only.id}").data

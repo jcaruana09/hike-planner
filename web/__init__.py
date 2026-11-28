@@ -99,7 +99,11 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     @app.get("/plans/<int:plan_id>")
     def plan_page(plan_id: int) -> str:
-        return render_template("plan.html", plan=planner.get_plan(plan_id))
+        profile = [
+            {"label": f"Day {seg.stage_number}", "data": [{"x": x, "y": y} for x, y in seg.points]}
+            for seg in planner.elevation_profile(plan_id)
+        ]
+        return render_template("plan.html", plan=planner.get_plan(plan_id), profile=profile)
 
     @app.post("/plans/<int:plan_id>/edit")
     def edit_plan(plan_id: int) -> Response:

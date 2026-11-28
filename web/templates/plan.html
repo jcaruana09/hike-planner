@@ -15,6 +15,52 @@
   <div class="stat"><div class="stat-title">Days</div><div class="stat-value text-2xl">{{ plan.totals.days }}</div></div>
 </div>
 
+{% if profile %}
+<section class="card bg-base-100 shadow">
+  <div class="card-body">
+    <h2 class="card-title">Elevation profile</h2>
+    <div class="relative h-64 w-full"><canvas id="elevation-chart" aria-label="Elevation profile" role="img"></canvas></div>
+    <p class="text-xs text-base-content/60">From GPX stages. Manual stages count in the totals but have no profile, so they show as gaps.</p>
+  </div>
+</section>
+<script type="application/json" id="elevation-data">{{ profile|tojson }}</script>
+<script>
+  (() => {
+    const palette = ["#059669", "#2563eb", "#d97706", "#7c3aed", "#db2777", "#0891b2"];
+    const datasets = JSON.parse(document.getElementById("elevation-data").textContent).map((d, i) => ({
+      ...d,
+      showLine: true,
+      fill: "origin",
+      pointRadius: 0,
+      borderWidth: 2,
+      tension: 0.2,
+      borderColor: palette[i % palette.length],
+      backgroundColor: palette[i % palette.length] + "33",
+    }));
+    new Chart(document.getElementById("elevation-chart"), {
+      type: "scatter",
+      data: { datasets },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: "nearest", intersect: false },
+        plugins: {
+          legend: { display: datasets.length > 1 },
+          tooltip: {
+            callbacks: {
+              label: (ctx) => `${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} m at ${ctx.parsed.x.toFixed(1)} km`,
+            },
+          },
+        },
+        scales: {
+          x: { type: "linear", title: { display: true, text: "Distance (km)" }, min: 0 },
+          y: { title: { display: true, text: "Elevation (m)" } },
+        },
+      },
+    });
+  })();
+</script>
+{% endif %}
+
 <section class="card bg-base-100 shadow">
   <div class="card-body">
     <h2 class="card-title">Stages</h2>

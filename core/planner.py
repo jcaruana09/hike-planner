@@ -50,6 +50,13 @@ class StageView:
 
 
 @dataclass(frozen=True)
+class ProfileSegment:
+    stage_number: int
+    points: list[tuple[float, float]]
+    """(km from the start of the plan, elevation m)."""
+
+
+@dataclass(frozen=True)
 class Totals:
     distance_km: float
     ascent_m: float
@@ -185,6 +192,23 @@ class Planner:
             plan = stage.plan
             plan.stages.remove(stage)
             _renumber(plan.stages)
+
+    def elevation_profile(self, plan_id: int) -> list[ProfileSegment]:
+        """Elevation of each GPX stage against cumulative plan distance.
+
+        Stages without elevation data (manual or elevation-less GPX) are left out,
+        but their distance still advances the x-axis so later stages line up with totals.
+        """
+        with self._sessions() as s:
+            plan = _load_plan(s, plan_id)
+            segments = []
+            offset_km = 0.0
+            for number, stage in enumerate(plan.stages, 1):
+                if stage.profile_json is not None:
+                    points = [(offset_km + km, ele) for km, ele in json.loads(stage.profile_json)]
+                    segments.append(ProfileSegment(number, points))
+                offset_km += stage.distance_km
+            return segments
 
     # --- Internals -------------------------------------------------------
 
