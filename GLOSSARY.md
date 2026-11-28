@@ -12,6 +12,22 @@ _Avoid_: Hike (in code and docs), trip
 One ordered leg of a **Plan**, usually one day's walking, with a distance and an ascent.
 _Avoid_: Day, leg
 
+**Completed plan**:
+A **Plan** whose last day (its start date plus one day per **Stage**) is before today.
+_Avoid_: Past hike, finished trip
+
+**Upcoming plan**:
+A **Plan** that is not yet a **Completed plan**, including one that is underway.
+_Avoid_: Future hike
+
+**Logbook**:
+The record of **Completed plans**, newest first, grouped by year.
+_Avoid_: History (that word belongs to **History week**)
+
+**Summit board**:
+The totals over **Completed plans** (distance, ascent, hikes, days on trail, highest point, longest hike), for all time or for one year.
+_Avoid_: Stats page, dashboard
+
 ## Training
 
 **Training schedule**:

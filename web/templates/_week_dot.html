@@ -1,0 +1,8 @@
+{% set key = week|week_key %}
+<button class="week-dot" id="week-dot-{{ week.id }}" data-week-link="{{ key }}" data-state="{{ week|week_state }}"{% if oob %} hx-swap-oob="true"{% endif %}
+        title="{% include '_week_title.html' %}: {{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }} · {{ week.completed }}/{{ week.total }}">
+  {% if week.kind != 'build' %}<span class="k">{{ week.kind }}</span>{% endif %}
+  <span class="dot"></span>
+  <span class="n">{{ week.number if week.number else ('earlier' if week.earlier else 'outside plan') }}</span>
+  {% if week.starts_on <= today() <= week.ends_on %}<span class="now">now</span>{% endif %}
+</button>

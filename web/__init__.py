@@ -17,6 +17,7 @@ from core import (
     SessionType,
 )
 from core.planner import SessionNotFound, StageNotFound, WeekNotFound, WeekView
+from web import present
 
 
 def format_hours(hours: float) -> str:
@@ -26,6 +27,15 @@ def format_hours(hours: float) -> str:
 
 def format_number(value: float) -> str:
     return f"{value:,.1f}".rstrip("0").rstrip(".")
+
+
+def format_whole(value: float) -> str:
+    return f"{round(value):,}"
+
+
+def format_plain(value: float) -> str:
+    """A number as a form field value: no thousands separator, which number inputs reject."""
+    return f"{value:.1f}".rstrip("0").rstrip(".")
 
 
 def _bad_request() -> NoReturn:
@@ -113,14 +123,23 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     app.jinja_env.filters["hours"] = format_hours
     app.jinja_env.filters["num"] = format_number
+    app.jinja_env.filters["whole"] = format_whole
+    app.jinja_env.filters["plain"] = format_plain
+    app.jinja_env.filters["week_state"] = present.week_state
+    app.jinja_env.filters["week_key"] = present.week_key
+    app.jinja_env.filters["session_detail"] = present.session_detail
     app.jinja_env.globals["plan_types"] = list(PlanType)
     app.jinja_env.globals["fitness_levels"] = list(FitnessLevel)
+    app.jinja_env.globals["pct"] = present.pct
+    app.jinja_env.globals["today"] = planner.today
+    app.jinja_env.globals["personal_settings"] = planner.get_settings
 
     @app.errorhandler(PlanNotFound)
     @app.errorhandler(StageNotFound)
     @app.errorhandler(SessionNotFound)
     @app.errorhandler(WeekNotFound)
-    def not_found(_: LookupError) -> tuple[str, int]:
+    @app.errorhandler(404)
+    def not_found(_: Exception) -> tuple[str, int]:
         return render_template("not_found.html"), 404
 
     @app.errorhandler(InvalidGpx)
@@ -131,41 +150,80 @@ def create_app(planner: Planner | None = None) -> Flask:
     def invalid_value(_: ValueError) -> tuple[str, int]:
         return render_template("bad_request.html"), 400
 
-    def back_to_plan(plan_id: int) -> Response:
-        return redirect(url_for("plan_page", plan_id=plan_id))
+    def to_section(endpoint: str, plan_id: int) -> Response:
+        return redirect(url_for(endpoint, plan_id=plan_id))
+
+    def to_route(plan_id: int) -> Response:
+        return to_section("plan_route", plan_id)
+
+    def plan_section(template: str, plan_id: int, **context: object) -> str:
+        """Render a plan section inside the sidebar shell."""
+        plan = planner.get_plan(plan_id)
+        return render_template(
+            template,
+            plan=plan,
+            training=planner.get_training_schedule(plan_id),
+            checklist=planner.altitude_checklist(plan_id),
+            days_to_go=(plan.start_date - planner.today()).days,
+            ascent_bars=present.ascent_bars([st.ascent_m for st in plan.stages]),
+            **context,
+        )
 
     # --- Plans -------------------------------------------------------------
 
     @app.get("/")
     def plan_list() -> str:
+        this_year = planner.today().year
+        upcoming = planner.upcoming_plans()
+        boards = []
+        for key, label, year, fmt in [
+            ("all", "All time", None, "%Y"),
+            (str(this_year), str(this_year), this_year, "%b"),
+        ]:
+            board = planner.summit_board(year)
+            chart = present.bars(
+                [(b.starts_on.strftime(fmt), b.distance_km) for b in board.buckets], floor=2
+            )
+            boards.append((key, label, board, chart))
         return render_template(
-            "plan_list.html", plans=planner.list_plans(), settings=planner.get_settings()
+            "home.html",
+            upcoming=upcoming,
+            logbook=planner.logbook(),
+            boards=boards,
+            sparks={u.plan.id: present.sparkline(u.profile, 300, 60) for u in upcoming},
+            ascent_bars={u.plan.id: present.ascent_bars(u.stage_ascents) for u in upcoming},
         )
 
     @app.post("/plans")
     def create_plan() -> Response:
         plan = planner.create_plan(*_plan_fields())
-        return back_to_plan(plan.id)
+        return to_section("plan_page", plan.id)
 
     @app.get("/plans/<int:plan_id>")
     def plan_page(plan_id: int) -> str:
-        profile = [
-            {"label": f"Day {seg.stage_number}", "data": [{"x": x, "y": y} for x, y in seg.points]}
-            for seg in planner.elevation_profile(plan_id)
-        ]
-        return render_template(
-            "plan.html",
-            plan=planner.get_plan(plan_id),
-            profile=profile,
-            training=planner.get_training_schedule(plan_id),
-            checklist=planner.altitude_checklist(plan_id),
-        )
+        spark = present.sparkline(planner.elevation_profile(plan_id), 1000, 220)
+        return plan_section("plan_overview.html", plan_id, section="overview", spark=spark)
+
+    @app.get("/plans/<int:plan_id>/route")
+    def plan_route(plan_id: int) -> str:
+        profile = present.chart_series(planner.elevation_profile(plan_id))
+        return plan_section("plan_route.html", plan_id, section="route", profile=profile)
+
+    @app.get("/plans/<int:plan_id>/training")
+    def plan_training(plan_id: int) -> str:
+        return plan_section("plan_training.html", plan_id, section="training")
+
+    @app.get("/plans/<int:plan_id>/altitude")
+    def plan_altitude(plan_id: int) -> str:
+        if planner.altitude_checklist(plan_id) is None:
+            abort(404)
+        return plan_section("plan_altitude.html", plan_id, section="altitude")
 
     @app.post("/plans/<int:plan_id>/edit")
     def edit_plan(plan_id: int) -> Response:
         pace_factor_override = _optional_float_field("pace_factor_override")
         planner.update_plan(plan_id, *_plan_fields(), pace_factor_override=pace_factor_override)
-        return back_to_plan(plan_id)
+        return to_section("plan_page", plan_id)
 
     @app.post("/plans/<int:plan_id>/delete")
     def delete_plan(plan_id: int) -> Response:
@@ -182,13 +240,19 @@ def create_app(planner: Planner | None = None) -> Flask:
             length_override=_optional_int_field("length_override"),
             fitness_override=_optional_fitness_field("fitness_override"),
         )
-        return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
+        return to_section("plan_training", plan_id)
 
     def week_fragment(plan_id: int, week: WeekView) -> str:
-        """A week card plus the out-of-band overall progress, for HTMX swaps."""
+        """A week card plus, out of band, the overall progress, the sidebar Training
+        status and the week's timeline dot, for HTMX swaps."""
         training = planner.get_training_schedule(plan_id)
-        return render_template("_week.html", week=week, plan_id=plan_id) + render_template(
-            "_training_progress.html", training=training, oob=True
+        return "".join(
+            [
+                render_template("_week.html", week=week, plan_id=plan_id),
+                render_template("_training_progress.html", training=training, oob=True),
+                render_template("_nav_training.html", training=training, oob=True),
+                render_template("_week_dot.html", week=week, oob=True),
+            ]
         )
 
     @app.post("/plans/<int:plan_id>/sessions/<int:session_id>/tick")
@@ -220,16 +284,17 @@ def create_app(planner: Planner | None = None) -> Flask:
         planner.regenerate_from(
             plan_id, int(_float_field("week_number")), _optional_fitness_field("fitness")
         )
-        return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
+        return to_section("plan_training", plan_id)
 
     # --- Altitude reminders ------------------------------------------------
 
     @app.post("/plans/<int:plan_id>/altitude/<key>")
     def tick_altitude(plan_id: int, key: str) -> str:
         planner.tick_altitude_item(plan_id, key, request.form.get("ticked") == "on")
+        checklist = planner.altitude_checklist(plan_id)
         return render_template(
-            "_altitude.html", checklist=planner.altitude_checklist(plan_id), plan_id=plan_id
-        )
+            "_altitude.html", checklist=checklist, plan_id=plan_id
+        ) + render_template("_nav_altitude.html", checklist=checklist, oob=True)
 
     # --- Stages ------------------------------------------------------------
 
@@ -238,39 +303,39 @@ def create_app(planner: Planner | None = None) -> Flask:
         planner.add_manual_stage(
             plan_id, distance_km=_float_field("distance_km"), ascent_m=_float_field("ascent_m")
         )
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/gpx")
     def add_gpx_stage(plan_id: int) -> Response:
         planner.add_gpx_stage(plan_id, _uploaded_file("gpx"))
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/gpx")
     def replace_stage_gpx(plan_id: int, stage_id: int) -> Response:
         planner.replace_stage_gpx(stage_id, _uploaded_file("gpx"))
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/ascent")
     def set_stage_ascent(plan_id: int, stage_id: int) -> Response:
         planner.set_stage_ascent(stage_id, _float_field("ascent_m"))
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/edit")
     def edit_stage(plan_id: int, stage_id: int) -> Response:
         planner.update_manual_stage(
             stage_id, distance_km=_float_field("distance_km"), ascent_m=_float_field("ascent_m")
         )
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/move")
     def move_stage(plan_id: int, stage_id: int) -> Response:
         planner.move_stage(stage_id, to_number=int(_float_field("to_number")))
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     @app.post("/plans/<int:plan_id>/stages/<int:stage_id>/delete")
     def delete_stage(plan_id: int, stage_id: int) -> Response:
         planner.delete_stage(stage_id)
-        return back_to_plan(plan_id)
+        return to_route(plan_id)
 
     # --- Settings ----------------------------------------------------------
 

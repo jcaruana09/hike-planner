@@ -1,0 +1,94 @@
+{% extends "plan_base.html" %}
+{% import "_macros.html" as ui %}
+{% block section %}
+<section class="space-y-5">
+  <div class="flex items-end justify-between gap-6">
+    <div>
+      <h2 class="text-3xl font-extrabold">Training</h2>
+      {% if training %}
+      <p class="text-base-content/70">{{ training.length_weeks }} weeks · {{ training.fitness.label }} start ·
+        {% if days_to_go > 0 %}hike in {{ days_to_go }} day{{ 's' if days_to_go != 1 }}{% elif days_to_go == 0 %}hike starts today{% else %}hike started {{ -days_to_go }} day{{ 's' if days_to_go < -1 }} ago{% endif %}</p>
+      {% endif %}
+    </div>
+    {% if training %}
+    <div class="flex items-center gap-4">
+      {% with oob=False %}{% include "_training_progress.html" %}{% endwith %}
+      <button class="btn btn-sm" data-open="adjust-plan">⚙ Adjust plan</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if training %}
+  <div class="rounded-box bg-base-100 px-6 pb-4 pt-2 shadow-sm">
+    <nav class="timeline" style="--n: {{ training.weeks|length }};" aria-label="Training weeks">
+      {% for week in training.weeks %}{% with oob=False %}{% include "_week_dot.html" %}{% endwith %}{% endfor %}
+    </nav>
+  </div>
+
+  {% for week in training.weeks %}
+  <div data-week-panel="{{ week|week_key }}" {% if week.number != 1 %}hidden{% endif %}>
+    {% with plan_id=plan.id %}{% include "_week.html" %}{% endwith %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="rounded-box bg-base-100 p-10 text-center shadow-sm">
+    <p class="mb-1 text-lg font-bold">No training for this hike yet</p>
+    <p class="mb-4 text-base-content/70">Switch it on to generate a weekly checklist that builds up to the hike.</p>
+    <button class="btn btn-primary" data-open="adjust-plan">Set up training</button>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block dialogs %}
+<dialog id="adjust-plan" class="modal side-sheet">
+  <div class="modal-box space-y-6">
+    <div class="flex items-center justify-between">
+      <h3 class="text-xl font-bold">Adjust training</h3>
+      <button class="btn btn-ghost btn-sm" data-close aria-label="Close">✕</button>
+    </div>
+    <form class="space-y-3" method="post" action="{{ url_for('update_training', plan_id=plan.id) }}">
+      <label class="label cursor-pointer justify-start gap-3">
+        <input type="checkbox" class="toggle toggle-primary" name="enabled" {% if training %}checked{% endif %}>
+        <span class="label-text">Training on</span>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Weeks</span>
+        <input class="input input-bordered" type="number" name="length_override" min="1" max="52"
+               value="{{ training.length_override if training and training.length_override else '' }}"
+               placeholder="{{ training.length_weeks if training else 'Default for the plan type' }}">
+      </label>
+      <label class="form-control">
+        <span class="label-text">Starting fitness</span>
+        <select class="select select-bordered" name="fitness_override">
+          <option value="">Personal default</option>
+          {% for f in fitness_levels %}
+          <option value="{{ f.value }}" {% if training and training.fitness_override == f %}selected{% endif %}>{{ f.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-primary w-full">Update</button>
+    </form>
+    {% if training %}
+    <form class="space-y-3 border-t border-base-200 pt-6" method="post" action="{{ url_for('regenerate_training', plan_id=plan.id) }}"
+          onsubmit="return confirm('Restart progression from this week? Started, ticked and edited weeks are kept.')">
+      <p class="font-semibold">Get back on track</p>
+      <p class="text-sm text-base-content/60">Restart the progression after illness or a break. Started, ticked and edited weeks are kept.</p>
+      <label class="form-control">
+        <span class="label-text">From week</span>
+        <input class="input input-bordered" type="number" name="week_number" min="1" max="{{ training.length_weeks }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">At fitness</span>
+        <select class="select select-bordered" name="fitness">
+          <option value="">Plan's level ({{ training.fitness.label }})</option>
+          {% for f in fitness_levels %}<option value="{{ f.value }}">{{ f.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-outline w-full">Regenerate</button>
+    </form>
+    <p class="border-t border-base-200 pt-6 text-xs text-base-content/60">ℹ {{ training.disclaimer }}</p>
+    {% endif %}
+  </div>
+</dialog>
+{% endblock %}

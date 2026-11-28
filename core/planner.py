@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from core import schedule
 from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
+from core.completion import is_completed, trail_days
 from core.gpx import GpxRoute, parse_gpx
 from core.models import (
     TRAINING_ON_BY_DEFAULT,
@@ -161,6 +162,71 @@ class AltitudeChecklist:
     disclaimer: str
 
 
+@dataclass(frozen=True)
+class TrainingProgress:
+    """How far an Upcoming plan's Training schedule has got."""
+
+    completed: int
+    total: int
+    length_weeks: int
+    starts_on: date
+    """The first Week's start date."""
+    next_week: WeekView | None
+    """The first Week with an unticked Session, if any."""
+
+
+@dataclass(frozen=True)
+class UpcomingPlan:
+    plan: PlanSummary
+    totals: Totals
+    days_to_go: int
+    """Days until the start date; zero or less once the hike is underway."""
+    stage_ascents: list[float]
+    profile: list[ProfileSegment]
+    training: TrainingProgress | None
+
+
+@dataclass(frozen=True)
+class LogbookEntry:
+    id: int
+    name: str
+    type: PlanType
+    start_date: date
+    distance_km: float
+    ascent_m: float
+    days: int
+    highest_m: float | None
+    """The highest GPX elevation across its Stages; None when no Stage has a profile."""
+    trained: bool
+
+
+@dataclass(frozen=True)
+class Record:
+    """A Summit board record: the plan that holds it and its value (m or km)."""
+
+    plan_id: int
+    name: str
+    value: float
+
+
+@dataclass(frozen=True)
+class DistanceBucket:
+    starts_on: date
+    """The first day of the month (year board) or year (all-time board)."""
+    distance_km: float
+
+
+@dataclass(frozen=True)
+class SummitBoard:
+    distance_km: float
+    ascent_m: float
+    hikes: int
+    days: int
+    highest: Record | None
+    longest: Record | None
+    buckets: list[DistanceBucket]
+
+
 class Planner:
     def __init__(self, engine: Engine, today: Callable[[], date] = date.today) -> None:
         """`today` is the clock used to tell past training weeks from future ones."""
@@ -178,6 +244,10 @@ class Planner:
     @classmethod
     def from_url(cls, url: str, today: Callable[[], date] = date.today) -> "Planner":
         return cls(create_engine(url), today)
+
+    def today(self) -> date:
+        """The Planner's clock, so callers count days the same way it does."""
+        return self._today()
 
     # --- Settings --------------------------------------------------------
 
@@ -224,6 +294,75 @@ class Planner:
             plans = s.scalars(select(Plan).order_by(Plan.start_date, Plan.id))
             return [_summary(p) for p in plans]
 
+    def upcoming_plans(self) -> list[UpcomingPlan]:
+        """Plans that aren't Completed plans yet, nearest first."""
+        with self._sessions.begin() as s:
+            today, settings = self._today(), _settings(s)
+            result = []
+            for plan in _all_plans(s):
+                if is_completed(plan, today):
+                    continue
+                detail = self._detail(plan, settings)
+                result.append(
+                    UpcomingPlan(
+                        plan=_summary(plan),
+                        totals=detail.totals,
+                        days_to_go=(plan.start_date - today).days,
+                        stage_ascents=[st.ascent_m for st in detail.stages],
+                        profile=_profile(plan),
+                        training=_progress(self._schedule_view(s, plan)),
+                    )
+                )
+            return result
+
+    def logbook(self) -> list[LogbookEntry]:
+        """Completed plans, newest first."""
+        with self._sessions.begin() as s:
+            today = self._today()
+            done = [p for p in _all_plans(s) if is_completed(p, today)]
+            return [_logbook_entry(p) for p in reversed(done)]
+
+    def summit_board(self, year: int | None) -> SummitBoard:
+        """Totals over Completed plans that start in `year`, or over all of them for None.
+
+        Distance is bucketed by month for a year, or by year (first Completed plan's year
+        to this year) for all time.
+        """
+        entries = self.logbook()
+        this_year = self._today().year
+        if year is None:
+            first = min((e.start_date.year for e in entries), default=this_year)
+            starts = [date(y, 1, 1) for y in range(first, this_year + 1)]
+        else:
+            entries = [e for e in entries if e.start_date.year == year]
+            starts = [date(year, m, 1) for m in range(1, 13)]
+
+        def bucket_of(e: LogbookEntry) -> date:
+            return date(e.start_date.year, 1 if year is None else e.start_date.month, 1)
+
+        highest = max(
+            (e for e in entries if e.highest_m is not None),
+            key=lambda e: e.highest_m or 0.0,
+            default=None,
+        )
+        longest = max(entries, key=lambda e: e.distance_km, default=None)
+        return SummitBoard(
+            distance_km=sum(e.distance_km for e in entries),
+            ascent_m=sum(e.ascent_m for e in entries),
+            hikes=len(entries),
+            days=sum(e.days for e in entries),
+            highest=Record(highest.id, highest.name, highest.highest_m or 0.0)
+            if highest
+            else None,
+            longest=Record(longest.id, longest.name, longest.distance_km) if longest else None,
+            buckets=[
+                DistanceBucket(
+                    starts_on, sum(e.distance_km for e in entries if bucket_of(e) == starts_on)
+                )
+                for starts_on in starts
+            ],
+        )
+
     def get_plan(self, plan_id: int) -> PlanDetail:
         with self._sessions.begin() as s:
             return self._detail(_load_plan(s, plan_id), _settings(s))
@@ -255,23 +394,25 @@ class Planner:
 
     def get_training_schedule(self, plan_id: int) -> TrainingScheduleView | None:
         with self._sessions.begin() as s:
-            plan = _load_plan(s, plan_id)
-            if not plan.training_enabled:
-                return None
-            today = self._today()
-            others = _other_plans(s, plan)
-            numbers = schedule.week_numbers(plan, today)
-            weeks = [_week_view(plan, w, numbers, others, today) for w in plan.weeks]
-            return TrainingScheduleView(
-                length_weeks=schedule.length(plan),
-                length_override=plan.training_weeks_override,
-                fitness=_fitness(s, plan),
-                fitness_override=plan.fitness_override,
-                weeks=weeks,
-                completed=sum(w.completed for w in weeks),
-                total=sum(w.total for w in weeks),
-                disclaimer=DISCLAIMER,
-            )
+            return self._schedule_view(s, _load_plan(s, plan_id))
+
+    def _schedule_view(self, s: Session, plan: Plan) -> TrainingScheduleView | None:
+        if not plan.training_enabled:
+            return None
+        today = self._today()
+        others = _other_plans(s, plan)
+        numbers = schedule.week_numbers(plan, today)
+        weeks = [_week_view(plan, w, numbers, others, today) for w in plan.weeks]
+        return TrainingScheduleView(
+            length_weeks=schedule.length(plan),
+            length_override=plan.training_weeks_override,
+            fitness=_fitness(s, plan),
+            fitness_override=plan.fitness_override,
+            weeks=weeks,
+            completed=sum(w.completed for w in weeks),
+            total=sum(w.total for w in weeks),
+            disclaimer=DISCLAIMER,
+        )
 
     def get_week(self, week_id: int) -> WeekView:
         with self._sessions() as s:
@@ -453,15 +594,7 @@ class Planner:
         but their distance still advances the x-axis so later stages line up with totals.
         """
         with self._sessions() as s:
-            plan = _load_plan(s, plan_id)
-            segments = []
-            offset_km = 0.0
-            for number, stage in enumerate(plan.stages, 1):
-                if stage.profile_json is not None:
-                    points = [(offset_km + km, ele) for km, ele in json.loads(stage.profile_json)]
-                    segments.append(ProfileSegment(number, points))
-                offset_km += stage.distance_km
-            return segments
+            return _profile(_load_plan(s, plan_id))
 
     # --- Internals -------------------------------------------------------
 
@@ -546,6 +679,49 @@ def _load_session(s: Session, session_id: int) -> TrainingSession:
     return session
 
 
+def _profile(plan: Plan) -> list[ProfileSegment]:
+    segments = []
+    offset_km = 0.0
+    for number, stage in enumerate(plan.stages, 1):
+        if stage.profile_json is not None:
+            points = [(offset_km + km, ele) for km, ele in json.loads(stage.profile_json)]
+            segments.append(ProfileSegment(number, points))
+        offset_km += stage.distance_km
+    return segments
+
+
+def _progress(view: TrainingScheduleView | None) -> TrainingProgress | None:
+    if view is None or not view.weeks:
+        return None
+    return TrainingProgress(
+        completed=view.completed,
+        total=view.total,
+        length_weeks=view.length_weeks,
+        starts_on=view.weeks[0].starts_on,
+        next_week=next((w for w in view.weeks if w.completed < w.total), None),
+    )
+
+
+def _all_plans(s: Session) -> list[Plan]:
+    """Every Plan, in date order."""
+    return list(s.scalars(select(Plan).order_by(Plan.start_date, Plan.id)))
+
+
+def _logbook_entry(plan: Plan) -> LogbookEntry:
+    elevations = [ele for seg in _profile(plan) for _, ele in seg.points]
+    return LogbookEntry(
+        id=plan.id,
+        name=plan.name,
+        type=plan.type,
+        start_date=plan.start_date,
+        distance_km=sum(st.distance_km for st in plan.stages),
+        ascent_m=sum(st.ascent_m for st in plan.stages),
+        days=trail_days(plan),
+        highest_m=max(elevations, default=None),
+        trained=plan.training_enabled,
+    )
+
+
 def _other_plans(s: Session, plan: Plan) -> list[Plan]:
     """The user's other Plans, in date order: candidates for Linked hikes."""
     return list(
@@ -576,7 +752,7 @@ def _week_view(
         for x in week.sessions
     ]
     for hike in schedule.linked_hikes(week, others):
-        done, linked_plan = schedule.hike_done(hike, today), _summary(hike)
+        done, linked_plan = is_completed(hike, today), _summary(hike)
         slot = next(
             (
                 i

@@ -1,0 +1,7 @@
+{% extends "plan_base.html" %}
+{% block section %}
+<div class="space-y-5">
+  <h2 class="text-3xl font-extrabold">Altitude</h2>
+  {% with plan_id=plan.id %}{% include "_altitude.html" %}{% endwith %}
+</div>
+{% endblock %}

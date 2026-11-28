@@ -1,0 +1,41 @@
+{% macro logo() -%}
+<a href="{{ url_for('plan_list') }}" class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+  <span class="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-content">
+    <svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor"><path d="M2 20 9 7l4 7 2-3 7 9z"/></svg>
+  </span>
+  Hike Planner
+</a>
+{%- endmacro %}
+
+{# "N days to go" for a plan's start date, given days until it. #}
+{% macro countdown(days) -%}
+{% if days > 1 %}{{ days }} days to go{% elif days == 1 %}1 day to go{% elif days == 0 %}Starts today{% else %}Started {{ -days }} day{{ 's' if days < -1 }} ago{% endif %}
+{%- endmacro %}
+
+{% macro ring(value, size="3.5rem", thickness="5px", text_class="text-xs") -%}
+<div class="radial-progress text-primary" style="--value: {{ value }}; --size: {{ size }}; --thickness: {{ thickness }};" role="progressbar" aria-valuenow="{{ value }}">
+  <span class="{{ text_class }} font-extrabold">{{ value }}%</span>
+</div>
+{%- endmacro %}
+
+{# An elevation sparkline, or daily ascent bars when the plan has no GPX profile. #}
+{% macro route_shape(spark, bars, width, height, css_height="h-12") -%}
+{% if spark %}
+<svg viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="none" class="{{ css_height }} w-full" aria-hidden="true">
+  <path d="{{ spark.area }}" fill="oklch(var(--p) / .15)"/>
+  <path d="{{ spark.line }}" fill="none" stroke="oklch(var(--p))" stroke-width="2" vector-effect="non-scaling-stroke"/>
+</svg>
+{% elif bars %}
+<div class="flex {{ css_height }} w-full items-end gap-1" aria-hidden="true">
+  {% for b in bars %}<div class="flex-1 rounded-t bg-primary/30" style="height: {{ b.pct }}%" title="{{ b.label }}: {{ b.value|whole }} m up"></div>{% endfor %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro session_chip(s) -%}
+<span class="badge badge-outline {{ 'line-through opacity-50' if s.ticked }}">{{ s.type.label }}{% set d = s|session_detail %}{% if d %} · {{ d }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro type_badge(type, size="") -%}
+<span class="badge badge-secondary {{ size }}">{{ type.label }}</span>
+{%- endmacro %}

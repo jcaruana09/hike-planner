@@ -28,4 +28,4 @@ build-backend = "setuptools.build_meta"
 packages = ["core", "web"]
 
 [tool.setuptools.package-data]
-web = ["templates/*.html"]
+web = ["templates/*.html", "static/*"]
