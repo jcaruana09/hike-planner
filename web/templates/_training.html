@@ -38,7 +38,7 @@
           onsubmit="return confirm('Restart progression from this week? Started, ticked and edited weeks are kept.')">
       <label class="form-control">
         <span class="label-text">Restart progression from week</span>
-        <input class="input input-bordered input-sm w-24" type="number" name="week_number" min="1" max="{{ training.weeks|length }}" required>
+        <input class="input input-bordered input-sm w-24" type="number" name="week_number" min="1" max="{{ training.length_weeks }}" required>
       </label>
       <label class="form-control">
         <span class="label-text">at fitness</span>

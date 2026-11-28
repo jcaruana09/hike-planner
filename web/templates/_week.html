@@ -7,7 +7,7 @@
 
 <div class="rounded-box border p-3 {{ 'border-success bg-success/5' if week.total and week.completed == week.total else 'border-base-300' }}" id="week-{{ week.id }}">
   <div class="mb-2 flex items-baseline justify-between gap-2">
-    <h3 class="font-semibold">Week {{ week.number }}</h3>
+    <h3 class="font-semibold">{% include "_week_title.html" %}</h3>
     <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
   </div>
   <div class="mb-2 flex flex-wrap items-center gap-2">

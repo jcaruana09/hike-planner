@@ -121,7 +121,10 @@ class SessionView:
 @dataclass(frozen=True)
 class WeekView:
     id: int
-    number: int
+    number: int | None
+    """The Week number: its Slot's position. None for a History week outside every Slot."""
+    earlier: bool
+    """An off-grid History week from before the schedule's first Slot."""
     starts_on: date
     ends_on: date
     kind: str
@@ -262,7 +265,8 @@ class Planner:
             if not plan.training_enabled:
                 return None
             hikes = self._other_hikes(s, plan)
-            weeks = [_week_view(w, n, hikes) for n, w in enumerate(plan.weeks, 1)]
+            numbers = schedule.week_numbers(plan, self._today())
+            weeks = [_week_view(plan, w, numbers, hikes) for w in plan.weeks]
             return TrainingScheduleView(
                 length_weeks=schedule.length(plan),
                 length_override=plan.training_weeks_override,
@@ -305,11 +309,12 @@ class Planner:
     def regenerate_from(
         self, plan_id: int, week_number: int, fitness: FitnessLevel | None = None
     ) -> None:
-        """Restart progression at week N (1-based), e.g. after illness or a break.
+        """Restart progression at Week number N, e.g. after illness or a break.
 
-        From week N on, every week that isn't history (started, ticked or edited) is
-        rebuilt, in order, as a fresh plan of that many weeks starting from the given
-        fitness level (default: the plan's). History weeks and weeks before N are untouched.
+        N must be a numbered Slot (1..length). The non-History Weeks in Slots N and later
+        are rebuilt, in order, as a fresh schedule of that many weeks starting from the
+        given fitness level (default: the plan's). History weeks and Slots before N are
+        untouched.
         """
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
@@ -358,8 +363,9 @@ class Planner:
             schedule.reconcile(plan, fitness, self._today(), moved_by)
 
     def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
-        number = week.plan.weeks.index(week) + 1
-        return _week_view(week, number, self._other_hikes(s, week.plan))
+        plan = week.plan
+        numbers = schedule.week_numbers(plan, self._today())
+        return _week_view(plan, week, numbers, self._other_hikes(s, plan))
 
     def _other_hikes(self, s: Session, plan: Plan) -> list[OtherHike]:
         """The user's other hikes that start inside this plan's training weeks."""
@@ -561,7 +567,14 @@ def _last_day(plan: Plan) -> date:
     return plan.start_date + timedelta(days=max(1, len(plan.stages)) - 1)
 
 
-def _week_view(week: TrainingWeek, number: int, other_hikes: list[OtherHike]) -> WeekView:
+def _week_view(
+    plan: Plan,
+    week: TrainingWeek,
+    numbers: dict[TrainingWeek, int],
+    other_hikes: list[OtherHike],
+) -> WeekView:
+    number = numbers.get(week)
+    earlier = number is None and week.starts_on < schedule.first_slot_start(plan)
     ends_on = week.starts_on + timedelta(days=6)
     sessions = [
         SessionView(
@@ -605,6 +618,7 @@ def _week_view(week: TrainingWeek, number: int, other_hikes: list[OtherHike]) ->
     return WeekView(
         id=week.id,
         number=number,
+        earlier=earlier,
         starts_on=week.starts_on,
         ends_on=ends_on,
         kind=week.kind,

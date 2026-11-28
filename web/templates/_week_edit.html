@@ -21,7 +21,7 @@
       hx-post="{{ url_for('save_week', plan_id=plan_id, week_id=week.id) }}"
       hx-target="this" hx-swap="outerHTML">
   <div class="flex items-baseline justify-between gap-2">
-    <h3 class="font-semibold">Edit week {{ week.number }}</h3>
+    <h3 class="font-semibold">Edit: {% include "_week_title.html" %}</h3>
     <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
   </div>
   {% set stored = week.sessions|rejectattr('id', 'none')|list %}

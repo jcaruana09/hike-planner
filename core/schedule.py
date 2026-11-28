@@ -51,6 +51,14 @@ def reconcile(
 
     slots = _slot_starts(plan)
     claimed = _claim_slots(slots, history, today)
+    # A future History week left without a Slot keeps its dates only if it has ticks;
+    # edited-only weeks have nothing worth keeping once they're outside the schedule.
+    on_grid = set(claimed.values())
+    history = [
+        w
+        for w in history
+        if w in on_grid or w.starts_on <= today or any(x.ticked for x in w.sessions)
+    ]
     # Reuse the existing non-History Weeks, in order, so their ids survive; Weeks are
     # only created or deleted when the number of free Slots changes.
     reusable = sorted(
@@ -68,13 +76,29 @@ def reconcile(
 
 
 def regenerate_from(plan: Plan, week_number: int, fitness: FitnessLevel, today: date) -> None:
-    """Restart progression at week N: the non-History Weeks from N on are refilled, in
-    order, as a fresh schedule of that many weeks. History weeks are untouched."""
-    if not 1 <= week_number <= len(plan.weeks):
-        raise ValueError(f"week must be between 1 and {len(plan.weeks)}")
-    targets = [w for w in plan.weeks[week_number - 1 :] if not is_history(w, today)]
+    """Restart progression at Week number N: the non-History Weeks in Slots N and later
+    are refilled, in order, as a fresh schedule of that many weeks. History weeks and
+    Slots before N are untouched."""
+    slots = _slot_starts(plan)
+    if not 1 <= week_number <= len(slots):
+        raise ValueError(f"week must be between 1 and {len(slots)}")
+    by_slot = _claim_slots(slots, plan.weeks, today)
+    targets = [
+        by_slot[n]
+        for n in range(week_number, len(slots) + 1)
+        if n in by_slot and not is_history(by_slot[n], today)
+    ]
     for week, spec in zip(targets, generate_weeks(len(targets), fitness)):
         _fill(week, spec)
+
+
+def week_numbers(plan: Plan, today: date) -> dict[TrainingWeek, int]:
+    """Each on-grid Week's number: the position of its Slot. Off-grid Weeks are absent."""
+    return {w: n for n, w in _claim_slots(_slot_starts(plan), plan.weeks, today).items()}
+
+
+def first_slot_start(plan: Plan) -> date:
+    return _slot_starts(plan)[0]
 
 
 def _slot_starts(plan: Plan) -> list[date]:
@@ -83,12 +107,12 @@ def _slot_starts(plan: Plan) -> list[date]:
 
 
 def _claim_slots(
-    slots: list[date], history: list[TrainingWeek], today: date
+    slots: list[date], weeks: list[TrainingWeek], today: date
 ) -> dict[int, TrainingWeek]:
-    """Which Slot (1-based) each History week occupies. Started weeks claim first, as
-    they can't move; each week claims at most one Slot: the one it overlaps most."""
+    """Which Week occupies each Slot (1-based). Started weeks claim first, as they can't
+    move; each Week claims at most one Slot: the free one it overlaps most."""
     claimed: dict[int, TrainingWeek] = {}
-    ordered = sorted(history, key=lambda w: (w.starts_on > today, w.starts_on))
+    ordered = sorted(weeks, key=lambda w: (w.starts_on > today, w.starts_on))
     for week in ordered:
         overlapping = [
             (abs((starts_on - week.starts_on).days), number)

@@ -270,3 +270,16 @@ def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
     assert response.status_code == 200
     assert b'id="altitude"' in response.data
     assert f"1/{checklist.total} done".encode() in response.data
+
+
+def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
+    planner = Planner.in_memory(today=lambda: date(2027, 6, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
+
+    page = client.get(f"/plans/{plan.id}").data
+
+    assert b"Earlier week" in page
+    assert b"Week 8" in page
+    assert b"Week 9" not in page
