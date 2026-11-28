@@ -2,14 +2,25 @@
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from core.gpx import GpxRoute, parse_gpx
-from core.models import Base, Plan, PlanType, Settings, Stage
+from core.models import (
+    DEFAULT_TRAINING_WEEKS,
+    TRAINING_ON_BY_DEFAULT,
+    Base,
+    Plan,
+    PlanType,
+    Settings,
+    Stage,
+    TrainingSession,
+    TrainingWeek,
+)
+from core.training import DISCLAIMER, FitnessLevel, SessionType, generate_weeks
 from core.naismith import naismith_hours
 
 
@@ -35,6 +46,7 @@ class PlanSummary:
 @dataclass(frozen=True)
 class SettingsView:
     default_pace_factor: float
+    default_fitness: FitnessLevel
 
 
 @dataclass(frozen=True)
@@ -76,6 +88,37 @@ class PlanDetail:
     totals: Totals
 
 
+@dataclass(frozen=True)
+class SessionView:
+    id: int
+    type: SessionType
+    minutes: int | None
+    hours: float | None
+    pack_kg: float | None
+    note: str | None
+    ticked: bool
+
+
+@dataclass(frozen=True)
+class WeekView:
+    id: int
+    number: int
+    starts_on: date
+    ends_on: date
+    kind: str
+    sessions: list[SessionView]
+
+
+@dataclass(frozen=True)
+class TrainingPlanView:
+    length_weeks: int
+    length_override: int | None
+    fitness: FitnessLevel
+    fitness_override: FitnessLevel | None
+    weeks: list[WeekView]
+    disclaimer: str
+
+
 class Planner:
     def __init__(self, engine: Engine) -> None:
         Base.metadata.create_all(engine)
@@ -99,7 +142,8 @@ class Planner:
 
     def get_settings(self) -> SettingsView:
         with self._sessions.begin() as s:
-            return SettingsView(_settings(s).default_pace_factor)
+            settings = _settings(s)
+            return SettingsView(settings.default_pace_factor, settings.default_fitness)
 
     def set_default_pace_factor(self, pace_factor: float) -> None:
         if pace_factor <= 0:
@@ -107,12 +151,24 @@ class Planner:
         with self._sessions.begin() as s:
             _settings(s).default_pace_factor = pace_factor
 
+    def set_default_fitness(self, fitness: FitnessLevel) -> None:
+        with self._sessions.begin() as s:
+            _settings(s).default_fitness = fitness
+            for plan in s.scalars(select(Plan).where(Plan.fitness_override.is_(None))):
+                _sync_training(plan, fitness)
+
     # --- Plans -----------------------------------------------------------
 
     def create_plan(self, name: str, type: PlanType, start_date: date) -> PlanSummary:
         with self._sessions.begin() as s:
-            plan = Plan(name=name, type=type, start_date=start_date)
+            plan = Plan(
+                name=name,
+                type=type,
+                start_date=start_date,
+                training_enabled=type in TRAINING_ON_BY_DEFAULT,
+            )
             s.add(plan)
+            _sync_training(plan, _fitness(s, plan))
             s.flush()
             return _summary(plan)
 
@@ -129,6 +185,7 @@ class Planner:
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.name, plan.type, plan.start_date = name, type, start_date
+            _sync_training(plan, _fitness(s, plan))
 
     def set_plan_pace_factor(self, plan_id: int, pace_factor: float | None) -> None:
         """Override the pace factor for one plan; None falls back to the personal default."""
@@ -140,6 +197,66 @@ class Planner:
     def delete_plan(self, plan_id: int) -> None:
         with self._sessions.begin() as s:
             s.delete(_load_plan(s, plan_id))
+
+    # --- Training ----------------------------------------------------------
+
+    def get_training_plan(self, plan_id: int) -> TrainingPlanView | None:
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            if not plan.training_enabled:
+                return None
+            weeks = [
+                WeekView(
+                    id=w.id,
+                    number=n,
+                    starts_on=w.starts_on,
+                    ends_on=w.starts_on + timedelta(days=6),
+                    kind=w.kind,
+                    sessions=[
+                        SessionView(
+                            id=x.id,
+                            type=x.type,
+                            minutes=x.minutes,
+                            hours=x.hours,
+                            pack_kg=x.pack_kg,
+                            note=x.note,
+                            ticked=x.ticked,
+                        )
+                        for x in w.sessions
+                    ],
+                )
+                for n, w in enumerate(plan.weeks, 1)
+            ]
+            return TrainingPlanView(
+                length_weeks=_training_length(plan),
+                length_override=plan.training_weeks_override,
+                fitness=_fitness(s, plan),
+                fitness_override=plan.fitness_override,
+                weeks=weeks,
+                disclaimer=DISCLAIMER,
+            )
+
+    def set_training_enabled(self, plan_id: int, enabled: bool) -> None:
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            plan.training_enabled = enabled
+            _sync_training(plan, _fitness(s, plan))
+
+    def set_training_length(self, plan_id: int, weeks: int | None) -> None:
+        """Override the number of training weeks; None uses the plan type's default."""
+        if weeks is not None and not 1 <= weeks <= 52:
+            raise ValueError("training length must be between 1 and 52 weeks")
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            plan.training_weeks_override = weeks
+            _sync_training(plan, _fitness(s, plan))
+
+    def set_plan_fitness(self, plan_id: int, fitness: FitnessLevel | None) -> None:
+        """Override starting fitness for one plan; None uses the personal default."""
+        with self._sessions.begin() as s:
+            plan = _load_plan(s, plan_id)
+            plan.fitness_override = fitness
+            _sync_training(plan, _fitness(s, plan))
 
     # --- Stages ----------------------------------------------------------
 
@@ -252,7 +369,7 @@ class Planner:
 def _settings(s: Session) -> Settings:
     settings = s.get(Settings, 1)
     if settings is None:
-        settings = Settings(id=1, default_pace_factor=1.0)
+        settings = Settings(id=1, default_pace_factor=1.0, default_fitness=FitnessLevel.REGULAR)
         s.add(settings)
     return settings
 
@@ -277,6 +394,44 @@ def _apply_route(stage: Stage, route: GpxRoute) -> None:
     stage.ascent_m = route.ascent_m if route.ascent_m is not None else 0.0
     stage.elevation_missing = route.ascent_m is None
     stage.profile_json = json.dumps(route.profile) if route.profile else None
+
+
+def _training_length(plan: Plan) -> int:
+    if plan.training_weeks_override is not None:
+        return plan.training_weeks_override
+    return DEFAULT_TRAINING_WEEKS[plan.type]
+
+
+def _fitness(s: Session, plan: Plan) -> FitnessLevel:
+    if plan.fitness_override is not None:
+        return plan.fitness_override
+    return _settings(s).default_fitness
+
+
+def _sync_training(plan: Plan, fitness: FitnessLevel) -> None:
+    """Bring a plan's stored training weeks in line with its settings."""
+    plan.weeks.clear()
+    if not plan.training_enabled:
+        return
+    length = _training_length(plan)
+    first_week = plan.start_date - timedelta(weeks=length)
+    for i, spec in enumerate(generate_weeks(length, fitness)):
+        plan.weeks.append(
+            TrainingWeek(
+                starts_on=first_week + timedelta(weeks=i),
+                kind=spec.kind,
+                sessions=[
+                    TrainingSession(
+                        position=p,
+                        type=x.type,
+                        minutes=x.minutes,
+                        hours=x.hours,
+                        pack_kg=x.pack_kg,
+                    )
+                    for p, x in enumerate(spec.sessions)
+                ],
+            )
+        )
 
 
 def _renumber(stages: list[Stage]) -> None:

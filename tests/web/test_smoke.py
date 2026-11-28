@@ -129,3 +129,43 @@ def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
 
     assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}").data
     assert b'id="elevation-chart"' not in client.get(f"/plans/{manual_only.id}").data
+
+
+def test_plan_page_shows_training_checklist_with_guidance_note(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+
+    page = client.get(f"/plans/{plan.id}").data
+
+    assert b"Week 16" in page
+    assert b"not medical advice" in page
+
+
+def test_training_settings_form_updates_toggle_length_and_fitness(
+    client: FlaskClient, planner: Planner
+) -> None:
+    from core import FitnessLevel
+
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    response = client.post(
+        f"/plans/{plan.id}/training",
+        data={"enabled": "on", "length_override": "8", "fitness_override": "fit"},
+    )
+
+    assert response.status_code == 302
+    training = planner.get_training_plan(plan.id)
+    assert training is not None
+    assert (training.length_weeks, training.fitness) == (8, FitnessLevel.FIT)
+
+    client.post(f"/plans/{plan.id}/training", data={"length_override": "", "fitness_override": ""})
+    assert planner.get_training_plan(plan.id) is None
+
+
+def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Planner) -> None:
+    from core import FitnessLevel
+
+    client.post("/settings", data={"default_pace_factor": "1.1", "default_fitness": "beginner"})
+
+    assert planner.get_settings().default_fitness == FitnessLevel.BEGINNER

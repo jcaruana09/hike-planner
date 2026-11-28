@@ -6,13 +6,13 @@ Session types are Strength, Cardio (minutes), Incline/stairs (minutes), Long hik
 
 **Blocked by:** 01 (Walking skeleton: Plan with manual Stages and Naismith totals)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The training toggle defaults by Plan type as above and can be changed on any Plan
-- [ ] Turning the toggle off removes the training plan from the Plan
-- [ ] The number of weeks matches the type default or the per-Plan override, ending at the hike start date
-- [ ] Week 1 volume follows the resolved fitness level (personal default or Plan override)
-- [ ] Volume rises ~10% week on week, every 4th week is a deload, and the final 1–2 weeks taper
-- [ ] The same inputs always produce the same plan
-- [ ] The training plan renders as a weekly checklist with the guidance note
-- [ ] Planner-service tests cover defaults, overrides and the progression rules
+- [x] The training toggle defaults by Plan type as above and can be changed on any Plan
+- [x] Turning the toggle off removes the training plan from the Plan
+- [x] The number of weeks matches the type default or the per-Plan override, ending at the hike start date
+- [x] Week 1 volume follows the resolved fitness level (personal default or Plan override)
+- [x] Volume rises ~10% week on week, every 4th week is a deload, and the final 1–2 weeks taper
+- [x] The same inputs always produce the same plan
+- [x] The training plan renders as a weekly checklist with the guidance note
+- [x] Planner-service tests cover defaults, overrides and the progression rules

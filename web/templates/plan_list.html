@@ -56,6 +56,13 @@
                  value="{{ settings.default_pace_factor }}" required>
           <span class="label-text-alt mt-1">Multiplies Naismith times. 1.0 = standard pace.</span>
         </label>
+        <label class="form-control">
+          <span class="label-text">Starting fitness level</span>
+          <select class="select select-bordered" name="default_fitness">
+            {% for f in fitness_levels %}<option value="{{ f.value }}" {% if f == settings.default_fitness %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+          </select>
+          <span class="label-text-alt mt-1">Sets week 1 volume of training plans.</span>
+        </label>
         <button class="btn btn-outline">Save</button>
       </form>
     </section>

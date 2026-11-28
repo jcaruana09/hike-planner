@@ -7,7 +7,7 @@ from typing import NoReturn
 from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
-from core import InvalidGpx, PlanNotFound, PlanType, Planner
+from core import FitnessLevel, InvalidGpx, PlanNotFound, PlanType, Planner
 from core.planner import StageNotFound
 
 
@@ -49,6 +49,19 @@ def _optional_float_field(name: str) -> float | None:
     return _float_field(name) if raw else None
 
 
+def _optional_int_field(name: str) -> int | None:
+    value = _optional_float_field(name)
+    return None if value is None else int(value)
+
+
+def _optional_fitness_field(name: str) -> FitnessLevel | None:
+    raw = request.form.get(name, "").strip()
+    try:
+        return FitnessLevel(raw) if raw else None
+    except ValueError:
+        _bad_request()
+
+
 def _uploaded_file(name: str) -> bytes:
     upload = request.files.get(name)
     if upload is None or not upload.filename:
@@ -67,6 +80,7 @@ def create_app(planner: Planner | None = None) -> Flask:
     app.jinja_env.filters["hours"] = format_hours
     app.jinja_env.filters["num"] = format_number
     app.jinja_env.globals["plan_types"] = list(PlanType)
+    app.jinja_env.globals["fitness_levels"] = list(FitnessLevel)
 
     @app.errorhandler(PlanNotFound)
     @app.errorhandler(StageNotFound)
@@ -103,7 +117,12 @@ def create_app(planner: Planner | None = None) -> Flask:
             {"label": f"Day {seg.stage_number}", "data": [{"x": x, "y": y} for x, y in seg.points]}
             for seg in planner.elevation_profile(plan_id)
         ]
-        return render_template("plan.html", plan=planner.get_plan(plan_id), profile=profile)
+        return render_template(
+            "plan.html",
+            plan=planner.get_plan(plan_id),
+            profile=profile,
+            training=planner.get_training_plan(plan_id),
+        )
 
     @app.post("/plans/<int:plan_id>/edit")
     def edit_plan(plan_id: int) -> Response:
@@ -115,6 +134,17 @@ def create_app(planner: Planner | None = None) -> Flask:
     def delete_plan(plan_id: int) -> Response:
         planner.delete_plan(plan_id)
         return redirect(url_for("plan_list"))
+
+    # --- Training ----------------------------------------------------------
+
+    @app.post("/plans/<int:plan_id>/training")
+    def update_training(plan_id: int) -> Response:
+        enabled = request.form.get("enabled") == "on"
+        planner.set_training_enabled(plan_id, enabled)
+        if enabled:
+            planner.set_training_length(plan_id, _optional_int_field("length_override"))
+            planner.set_plan_fitness(plan_id, _optional_fitness_field("fitness_override"))
+        return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
 
     # --- Stages ------------------------------------------------------------
 
@@ -162,6 +192,9 @@ def create_app(planner: Planner | None = None) -> Flask:
     @app.post("/settings")
     def update_settings() -> Response:
         planner.set_default_pace_factor(_float_field("default_pace_factor"))
+        fitness = _optional_fitness_field("default_fitness")
+        if fitness is not None:
+            planner.set_default_fitness(fitness)
         return redirect(url_for("plan_list"))
 
     return app
