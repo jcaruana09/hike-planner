@@ -227,18 +227,22 @@ class Planner:
         with self._sessions.begin() as s:
             return self._detail(_load_plan(s, plan_id), _settings(s))
 
-    def update_plan(self, plan_id: int, name: str, type: PlanType, start_date: date) -> None:
+    def update_plan(
+        self,
+        plan_id: int,
+        name: str,
+        type: PlanType,
+        start_date: date,
+        pace_factor_override: float | None,
+    ) -> None:
+        """Edit a plan's details. A None pace override falls back to the personal default."""
+        if pace_factor_override is not None and pace_factor_override <= 0:
+            raise ValueError("pace factor must be positive")
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
             plan.name, plan.type, plan.start_date = name, type, start_date
+            plan.pace_factor_override = pace_factor_override
             _sync_training(plan, _fitness(s, plan), self._today())
-
-    def set_plan_pace_factor(self, plan_id: int, pace_factor: float | None) -> None:
-        """Override the pace factor for one plan; None falls back to the personal default."""
-        if pace_factor is not None and pace_factor <= 0:
-            raise ValueError("pace factor must be positive")
-        with self._sessions.begin() as s:
-            _load_plan(s, plan_id).pace_factor_override = pace_factor
 
     def delete_plan(self, plan_id: int) -> None:
         with self._sessions.begin() as s:
@@ -321,26 +325,24 @@ class Planner:
             week = session.week
             return self._single_week_view(s, week)
 
-    def set_training_enabled(self, plan_id: int, enabled: bool) -> None:
-        with self._sessions.begin() as s:
-            plan = _load_plan(s, plan_id)
-            plan.training_enabled = enabled
-            _sync_training(plan, _fitness(s, plan), self._today())
+    def set_training(
+        self,
+        plan_id: int,
+        enabled: bool,
+        length_override: int | None,
+        fitness_override: FitnessLevel | None,
+    ) -> None:
+        """Set a plan's training settings together and reconcile its schedule once.
 
-    def set_training_length(self, plan_id: int, weeks: int | None) -> None:
-        """Override the number of training weeks; None uses the plan type's default."""
-        if weeks is not None and not 1 <= weeks <= 52:
+        A None length uses the plan type's default; a None fitness uses the personal default.
+        """
+        if length_override is not None and not 1 <= length_override <= 52:
             raise ValueError("training length must be between 1 and 52 weeks")
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
-            plan.training_weeks_override = weeks
-            _sync_training(plan, _fitness(s, plan), self._today())
-
-    def set_plan_fitness(self, plan_id: int, fitness: FitnessLevel | None) -> None:
-        """Override starting fitness for one plan; None uses the personal default."""
-        with self._sessions.begin() as s:
-            plan = _load_plan(s, plan_id)
-            plan.fitness_override = fitness
+            plan.training_enabled = enabled
+            plan.training_weeks_override = length_override
+            plan.fitness_override = fitness_override
             _sync_training(plan, _fitness(s, plan), self._today())
 
     def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:

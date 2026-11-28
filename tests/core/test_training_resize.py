@@ -32,7 +32,9 @@ def test_moving_the_hike_date_keeps_past_ticked_and_edited_weeks() -> None:
     planner.update_week(week_twelve.id, [SessionEdit(SessionType.REST, note="Wedding")])
     before = training(planner, plan.id)
 
-    planner.update_plan(plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 15))
+    planner.update_plan(
+        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 15), pace_factor_override=None
+    )
 
     after = training(planner, plan.id)
     assert [shape(w) for w in after.weeks[:10]] == [shape(w) for w in before.weeks[:10]]
@@ -51,13 +53,13 @@ def test_moving_the_hike_date_keeps_past_ticked_and_edited_weeks() -> None:
 def test_lengthening_before_training_starts_keeps_ticked_and_edited_weeks() -> None:
     planner = planner_on(date(2027, 4, 1))
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
     before = training(planner, plan.id)  # 6 weeks: 1 May .. 5 Jun
     planner.tick_session(before.weeks[1].sessions[0].id, True)
     planner.update_week(before.weeks[3].id, [SessionEdit(SessionType.STRENGTH)])
     before = training(planner, plan.id)
 
-    planner.set_training_length(plan.id, 8)
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
     after = training(planner, plan.id)
     assert [w.starts_on for w in after.weeks] == [
@@ -77,7 +79,7 @@ def test_shortening_before_training_starts_drops_unneeded_future_weeks() -> None
     planner = planner_on(date(2027, 4, 1))
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
 
-    planner.set_training_length(plan.id, 8)
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
     after = training(planner, plan.id)
     assert len(after.weeks) == 8
@@ -90,7 +92,7 @@ def test_shortening_after_training_starts_keeps_the_weeks_already_done() -> None
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     before = training(planner, plan.id)
 
-    planner.set_training_length(plan.id, 8)
+    planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
     after = training(planner, plan.id)
     assert [shape(w) for w in after.weeks[:3]] == [shape(w) for w in before.weeks[:3]]
@@ -103,11 +105,13 @@ def test_shortening_after_training_starts_keeps_the_weeks_already_done() -> None
 def test_moving_the_hike_earlier_drops_edited_weeks_that_would_fall_after_it() -> None:
     planner = planner_on(date(2027, 4, 1))
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
     last_week = training(planner, plan.id).weeks[-1]  # 5 - 11 Jun
     planner.update_week(last_week.id, [SessionEdit(SessionType.REST, note="Taper")])
 
-    planner.update_plan(plan.id, "Ben Nevis", PlanType.MUNRO, date(2027, 5, 29))
+    planner.update_plan(
+        plan.id, "Ben Nevis", PlanType.MUNRO, date(2027, 5, 29), pace_factor_override=None
+    )
 
     after = training(planner, plan.id)
     assert not any(w.edited for w in after.weeks)

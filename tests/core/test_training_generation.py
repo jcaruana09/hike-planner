@@ -46,10 +46,10 @@ def test_training_toggle_defaults_by_plan_type(
 def test_training_can_be_turned_on_for_a_munro_and_off_again(planner: Planner) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
 
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
     assert planner.get_training_schedule(plan.id) is not None
 
-    planner.set_training_enabled(plan.id, False)
+    planner.set_training(plan.id, enabled=False, length_override=None, fitness_override=None)
     assert planner.get_training_schedule(plan.id) is None
 
 
@@ -66,7 +66,7 @@ def test_default_training_length_depends_on_plan_type(
     planner: Planner, plan_type: PlanType, weeks: int
 ) -> None:
     plan = planner.create_plan("Hike", plan_type, date(2027, 9, 1))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
 
     training = planner.get_training_schedule(plan.id)
 
@@ -77,7 +77,7 @@ def test_default_training_length_depends_on_plan_type(
 
 def test_weeks_count_back_from_the_hike_start_date(planner: Planner) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
 
     training = planner.get_training_schedule(plan.id)
 
@@ -90,13 +90,13 @@ def test_weeks_count_back_from_the_hike_start_date(planner: Planner) -> None:
 def test_training_length_can_be_overridden_and_reset(planner: Planner) -> None:
     plan = planner.create_plan("Pennine Way", PlanType.THRU_HIKE, date(2027, 9, 1))
 
-    planner.set_training_length(plan.id, 10)
+    planner.set_training(plan.id, enabled=True, length_override=10, fitness_override=None)
     training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.length_weeks, training.length_override) == (10, 10)
     assert training.weeks[0].starts_on == date(2027, 6, 23)
 
-    planner.set_training_length(plan.id, None)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
     training = planner.get_training_schedule(plan.id)
     assert training is not None
     assert (training.length_weeks, training.length_override) == (16, None)
@@ -131,7 +131,9 @@ def test_plan_fitness_override_beats_personal_default(planner: Planner) -> None:
     planner.set_default_fitness(FitnessLevel.BEGINNER)
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
 
-    planner.set_plan_fitness(plan.id, FitnessLevel.FIT)
+    planner.set_training(
+        plan.id, enabled=True, length_override=None, fitness_override=FitnessLevel.FIT
+    )
 
     training = planner.get_training_schedule(plan.id)
     assert training is not None
@@ -156,7 +158,7 @@ def test_six_week_plan_builds_ten_percent_weekly_with_deload_and_one_week_taper(
     planner: Planner,
 ) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
 
     training = planner.get_training_schedule(plan.id)
     assert training is not None
@@ -171,7 +173,7 @@ def test_six_week_plan_builds_ten_percent_weekly_with_deload_and_one_week_taper(
 
 def test_deload_and_taper_weeks_include_a_rest_session(planner: Planner) -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    planner.set_training_enabled(plan.id, True)
+    planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
 
     training = planner.get_training_schedule(plan.id)
     assert training is not None

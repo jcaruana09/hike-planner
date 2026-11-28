@@ -163,8 +163,8 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     @app.post("/plans/<int:plan_id>/edit")
     def edit_plan(plan_id: int) -> Response:
-        planner.update_plan(plan_id, *_plan_fields())
-        planner.set_plan_pace_factor(plan_id, _optional_float_field("pace_factor_override"))
+        pace_factor_override = _optional_float_field("pace_factor_override")
+        planner.update_plan(plan_id, *_plan_fields(), pace_factor_override=pace_factor_override)
         return back_to_plan(plan_id)
 
     @app.post("/plans/<int:plan_id>/delete")
@@ -176,11 +176,12 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     @app.post("/plans/<int:plan_id>/training")
     def update_training(plan_id: int) -> Response:
-        enabled = request.form.get("enabled") == "on"
-        planner.set_training_enabled(plan_id, enabled)
-        if enabled:
-            planner.set_training_length(plan_id, _optional_int_field("length_override"))
-            planner.set_plan_fitness(plan_id, _optional_fitness_field("fitness_override"))
+        planner.set_training(
+            plan_id,
+            enabled=request.form.get("enabled") == "on",
+            length_override=_optional_int_field("length_override"),
+            fitness_override=_optional_fitness_field("fitness_override"),
+        )
         return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
 
     def week_fragment(plan_id: int, week: WeekView) -> str:

@@ -66,7 +66,9 @@ def test_moving_or_deleting_the_other_hike_updates_the_session() -> None:
     kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
     ben = planner.create_plan("Ben Nevis", PlanType.MUNRO, BEN_NEVIS_DAY)
 
-    planner.update_plan(ben.id, "Ben Nevis", PlanType.MUNRO, date(2027, 7, 3))
+    planner.update_plan(
+        ben.id, "Ben Nevis", PlanType.MUNRO, date(2027, 7, 3), pace_factor_override=None
+    )
     assert [w.number for w in training(planner, kili.id).weeks if linked(w)] == [8]
 
     planner.delete_plan(ben.id)
