@@ -19,6 +19,14 @@ def length(plan: Plan) -> int:
     return DEFAULT_TRAINING_WEEKS[plan.type]
 
 
+Inputs = tuple[bool, date, int, FitnessLevel]
+
+
+def inputs(plan: Plan, fitness: FitnessLevel) -> Inputs:
+    """Everything a schedule depends on. Reconcile only when these change."""
+    return plan.training_enabled, plan.start_date, length(plan), fitness
+
+
 def is_history(week: TrainingWeek, today: date) -> bool:
     """A Week that must survive any change: started, ticked or edited."""
     return week.starts_on <= today or week.edited or any(x.ticked for x in week.sessions)
@@ -43,11 +51,17 @@ def reconcile(
 
     slots = _slot_starts(plan)
     claimed = _claim_slots(slots, history, today)
+    # Reuse the existing non-History Weeks, in order, so their ids survive; Weeks are
+    # only created or deleted when the number of free Slots changes.
+    reusable = sorted(
+        (w for w in plan.weeks if not is_history(w, today)), key=lambda w: w.starts_on
+    )
     weeks = list(history)
     for number, starts_on in enumerate(slots, 1):
         if number in claimed:
             continue
-        week = TrainingWeek(starts_on=starts_on)
+        week = reusable.pop(0) if reusable else TrainingWeek()
+        week.starts_on = starts_on
         _fill(week, week_spec(number, len(slots), fitness))
         weeks.append(week)
     plan.weeks = sorted(weeks, key=lambda w: w.starts_on)

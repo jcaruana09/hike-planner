@@ -197,8 +197,14 @@ class Planner:
 
     def set_default_fitness(self, fitness: FitnessLevel) -> None:
         with self._sessions.begin() as s:
-            _settings(s).default_fitness = fitness
-            for plan in s.scalars(select(Plan).where(Plan.fitness_override.is_(None))):
+            settings = _settings(s)
+            if settings.default_fitness == fitness:
+                return
+            settings.default_fitness = fitness
+            following = select(Plan).where(
+                Plan.training_enabled.is_(True), Plan.fitness_override.is_(None)
+            )
+            for plan in s.scalars(following):
                 schedule.reconcile(plan, fitness, self._today())
 
     # --- Plans -----------------------------------------------------------
@@ -238,10 +244,11 @@ class Planner:
             raise ValueError("pace factor must be positive")
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
+            before = schedule.inputs(plan, _fitness(s, plan))
             moved_by = start_date - plan.start_date
             plan.name, plan.type, plan.start_date = name, type, start_date
             plan.pace_factor_override = pace_factor_override
-            schedule.reconcile(plan, _fitness(s, plan), self._today(), moved_by)
+            self._reconcile_if_changed(s, plan, before, moved_by)
 
     def delete_plan(self, plan_id: int) -> None:
         with self._sessions.begin() as s:
@@ -333,10 +340,22 @@ class Planner:
             raise ValueError("training length must be between 1 and 52 weeks")
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
+            before = schedule.inputs(plan, _fitness(s, plan))
             plan.training_enabled = enabled
             plan.training_weeks_override = length_override
             plan.fitness_override = fitness_override
-            schedule.reconcile(plan, _fitness(s, plan), self._today())
+            self._reconcile_if_changed(s, plan, before)
+
+    def _reconcile_if_changed(
+        self,
+        s: Session,
+        plan: Plan,
+        before: schedule.Inputs,
+        moved_by: timedelta = timedelta(0),
+    ) -> None:
+        fitness = _fitness(s, plan)
+        if schedule.inputs(plan, fitness) != before:
+            schedule.reconcile(plan, fitness, self._today(), moved_by)
 
     def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
         number = week.plan.weeks.index(week) + 1
