@@ -4,11 +4,11 @@
 
 **Blocked by:** 05 (Generate a training plan)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each session has a checkbox that can be ticked and unticked
-- [ ] The HTMX tick request returns the updated week fragment (sessions plus that week's count) and swaps it in place
-- [ ] Per-week and overall completion counts are correct after ticking and unticking
-- [ ] Ticks persist across page loads
-- [ ] Planner-service tests cover ticking, unticking and counts
-- [ ] A Flask smoke test confirms the HTMX tick endpoint returns the updated week
+- [x] Each session has a checkbox that can be ticked and unticked
+- [x] The HTMX tick request returns the updated week fragment (sessions plus that week's count) and swaps it in place
+- [x] Per-week and overall completion counts are correct after ticking and unticking
+- [x] Ticks persist across page loads
+- [x] Planner-service tests cover ticking, unticking and counts
+- [x] A Flask smoke test confirms the HTMX tick endpoint returns the updated week

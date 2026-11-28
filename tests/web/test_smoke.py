@@ -169,3 +169,22 @@ def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Plann
     client.post("/settings", data={"default_pace_factor": "1.1", "default_fitness": "beginner"})
 
     assert planner.get_settings().default_fitness == FitnessLevel.BEGINNER
+
+
+def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planner: Planner) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    training = planner.get_training_plan(plan.id)
+    assert training is not None
+    week = training.weeks[0]
+
+    response = client.post(
+        f"/plans/{plan.id}/sessions/{week.sessions[0].id}/tick",
+        data={"ticked": "on"},
+        headers={"HX-Request": "true"},
+    )
+
+    assert response.status_code == 200
+    assert f'id="week-{week.id}"'.encode() in response.data
+    assert b"1/5" in response.data
+    assert b"<html" not in response.data
+    assert b'id="training-progress"' in response.data

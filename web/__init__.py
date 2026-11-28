@@ -8,7 +8,7 @@ from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
 from core import FitnessLevel, InvalidGpx, PlanNotFound, PlanType, Planner
-from core.planner import StageNotFound
+from core.planner import SessionNotFound, StageNotFound
 
 
 def format_hours(hours: float) -> str:
@@ -84,6 +84,7 @@ def create_app(planner: Planner | None = None) -> Flask:
 
     @app.errorhandler(PlanNotFound)
     @app.errorhandler(StageNotFound)
+    @app.errorhandler(SessionNotFound)
     def not_found(_: LookupError) -> tuple[str, int]:
         return render_template("not_found.html"), 404
 
@@ -145,6 +146,14 @@ def create_app(planner: Planner | None = None) -> Flask:
             planner.set_training_length(plan_id, _optional_int_field("length_override"))
             planner.set_plan_fitness(plan_id, _optional_fitness_field("fitness_override"))
         return redirect(url_for("plan_page", plan_id=plan_id) + "#training")
+
+    @app.post("/plans/<int:plan_id>/sessions/<int:session_id>/tick")
+    def tick_session(plan_id: int, session_id: int) -> str:
+        week = planner.tick_session(session_id, request.form.get("ticked") == "on")
+        training = planner.get_training_plan(plan_id)
+        return render_template("_week.html", week=week, plan_id=plan_id) + render_template(
+            "_training_progress.html", training=training, oob=True
+        )
 
     # --- Stages ------------------------------------------------------------
 

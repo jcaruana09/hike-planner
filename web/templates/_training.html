@@ -1,10 +1,3 @@
-{% macro session_label(s) -%}
-  {{ s.type.label }}
-  {%- if s.minutes %} · {{ s.minutes }} min{% endif %}
-  {%- if s.hours %} · {{ s.hours|hours }}{% endif %}
-  {%- if s.pack_kg %} · {{ s.pack_kg|num }} kg pack{% endif %}
-{%- endmacro %}
-
 <section id="training" class="card bg-base-100 shadow">
   <div class="card-body gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -40,26 +33,11 @@
     </form>
 
     {% if training %}
+    {% with oob=False %}{% include "_training_progress.html" %}{% endwith %}
     <div class="alert text-sm">ℹ {{ training.disclaimer }}</div>
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {% for week in training.weeks %}
-      <div class="rounded-box border border-base-300 p-3" id="week-{{ week.id }}">
-        <div class="mb-2 flex items-baseline justify-between gap-2">
-          <h3 class="font-semibold">Week {{ week.number }}</h3>
-          <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
-        </div>
-        {% if week.kind != 'build' %}
-        <span class="badge badge-sm {{ 'badge-info' if week.kind == 'deload' else 'badge-accent' }} mb-2">{{ week.kind|capitalize }}</span>
-        {% endif %}
-        <ul class="space-y-1">
-          {% for s in week.sessions %}
-          <li class="flex items-start gap-2 text-sm">
-            <input type="checkbox" class="checkbox checkbox-sm mt-0.5" {% if s.ticked %}checked{% endif %} disabled>
-            <span>{{ session_label(s) }}{% if s.note %}<span class="block text-xs text-base-content/60">{{ s.note }}</span>{% endif %}</span>
-          </li>
-          {% endfor %}
-        </ul>
-      </div>
+      {% with plan_id=plan.id %}{% include "_week.html" %}{% endwith %}
       {% endfor %}
     </div>
     {% else %}

@@ -32,6 +32,10 @@ class StageNotFound(LookupError):
     pass
 
 
+class SessionNotFound(LookupError):
+    pass
+
+
 NO_ELEVATION_WARNING = "This GPX file has no elevation data. Enter the stage's ascent manually."
 
 
@@ -107,6 +111,8 @@ class WeekView:
     ends_on: date
     kind: str
     sessions: list[SessionView]
+    completed: int
+    total: int
 
 
 @dataclass(frozen=True)
@@ -116,6 +122,8 @@ class TrainingPlanView:
     fitness: FitnessLevel
     fitness_override: FitnessLevel | None
     weeks: list[WeekView]
+    completed: int
+    total: int
     disclaimer: str
 
 
@@ -205,36 +213,25 @@ class Planner:
             plan = _load_plan(s, plan_id)
             if not plan.training_enabled:
                 return None
-            weeks = [
-                WeekView(
-                    id=w.id,
-                    number=n,
-                    starts_on=w.starts_on,
-                    ends_on=w.starts_on + timedelta(days=6),
-                    kind=w.kind,
-                    sessions=[
-                        SessionView(
-                            id=x.id,
-                            type=x.type,
-                            minutes=x.minutes,
-                            hours=x.hours,
-                            pack_kg=x.pack_kg,
-                            note=x.note,
-                            ticked=x.ticked,
-                        )
-                        for x in w.sessions
-                    ],
-                )
-                for n, w in enumerate(plan.weeks, 1)
-            ]
+            weeks = [_week_view(w, n) for n, w in enumerate(plan.weeks, 1)]
             return TrainingPlanView(
                 length_weeks=_training_length(plan),
                 length_override=plan.training_weeks_override,
                 fitness=_fitness(s, plan),
                 fitness_override=plan.fitness_override,
                 weeks=weeks,
+                completed=sum(w.completed for w in weeks),
+                total=sum(w.total for w in weeks),
                 disclaimer=DISCLAIMER,
             )
+
+    def tick_session(self, session_id: int, ticked: bool) -> WeekView:
+        """Tick or untick a training session; returns its updated week."""
+        with self._sessions.begin() as s:
+            session = _load_session(s, session_id)
+            session.ticked = ticked
+            week = session.week
+            return _week_view(week, week.plan.weeks.index(week) + 1)
 
     def set_training_enabled(self, plan_id: int, enabled: bool) -> None:
         with self._sessions.begin() as s:
@@ -400,6 +397,38 @@ def _training_length(plan: Plan) -> int:
     if plan.training_weeks_override is not None:
         return plan.training_weeks_override
     return DEFAULT_TRAINING_WEEKS[plan.type]
+
+
+def _load_session(s: Session, session_id: int) -> TrainingSession:
+    session = s.get(TrainingSession, session_id)
+    if session is None:
+        raise SessionNotFound(session_id)
+    return session
+
+
+def _week_view(week: TrainingWeek, number: int) -> WeekView:
+    sessions = [
+        SessionView(
+            id=x.id,
+            type=x.type,
+            minutes=x.minutes,
+            hours=x.hours,
+            pack_kg=x.pack_kg,
+            note=x.note,
+            ticked=x.ticked,
+        )
+        for x in week.sessions
+    ]
+    return WeekView(
+        id=week.id,
+        number=number,
+        starts_on=week.starts_on,
+        ends_on=week.starts_on + timedelta(days=6),
+        kind=week.kind,
+        sessions=sessions,
+        completed=sum(x.ticked for x in sessions),
+        total=len(sessions),
+    )
 
 
 def _fitness(s: Session, plan: Plan) -> FitnessLevel:
