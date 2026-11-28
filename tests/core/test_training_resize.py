@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from core import PlanType, Planner, SessionEdit, SessionType
 from core.planner import TrainingScheduleView, WeekView
@@ -39,9 +39,10 @@ def test_moving_the_hike_date_keeps_past_ticked_and_edited_weeks() -> None:
     after = training(planner, plan.id)
     assert [shape(w) for w in after.weeks[:10]] == [shape(w) for w in before.weeks[:10]]
     assert after.weeks[2].completed == 1
+    # The future edited week keeps its distance from the hike, so it moves two weeks later.
     edited = next(w for w in after.weeks if w.edited)
-    assert (edited.starts_on, edited.sessions[0].note) == (date(2027, 7, 28), "Wedding")
-    # Future weeks now run up to the new hike date, skipping the edited week's slot.
+    assert (edited.starts_on, edited.sessions[0].note) == (date(2027, 8, 11), "Wedding")
+    # Future weeks now run up to the new hike date, with no gaps.
     assert [w.starts_on for w in after.weeks[10:]] == [
         date(2027, 7, 21), date(2027, 7, 28), date(2027, 8, 4), date(2027, 8, 11),
         date(2027, 8, 18), date(2027, 8, 25), date(2027, 9, 1), date(2027, 9, 8),
@@ -102,7 +103,7 @@ def test_shortening_after_training_starts_keeps_the_weeks_already_done() -> None
     ]
 
 
-def test_moving_the_hike_earlier_drops_edited_weeks_that_would_fall_after_it() -> None:
+def test_moving_the_hike_earlier_keeps_an_edited_taper_week_just_before_the_hike() -> None:
     planner = planner_on(date(2027, 4, 1))
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
@@ -114,6 +115,55 @@ def test_moving_the_hike_earlier_drops_edited_weeks_that_would_fall_after_it() -
     )
 
     after = training(planner, plan.id)
-    assert not any(w.edited for w in after.weeks)
-    assert after.weeks[-1].ends_on == date(2027, 5, 28)
     assert len(after.weeks) == 6
+    assert after.weeks[-1].ends_on == date(2027, 5, 28)
+    assert after.weeks[-1].edited
+    assert after.weeks[-1].sessions[0].note == "Taper"
+    assert not any(w.edited for w in after.weeks[:-1])
+
+
+def contiguous(weeks: list[WeekView]) -> bool:
+    return all(b.starts_on - a.starts_on == timedelta(weeks=1) for a, b in zip(weeks, weeks[1:]))
+
+
+def test_moving_the_hike_a_few_days_keeps_a_full_contiguous_schedule_around_a_ticked_week() -> None:
+    planner = planner_on(date(2027, 4, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    week_eight = training(planner, plan.id).weeks[7]
+    planner.tick_session(week_eight.sessions[0].id, True)
+
+    planner.update_plan(
+        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 4), pace_factor_override=None
+    )
+
+    after = training(planner, plan.id)
+    assert [w.number for w in after.weeks] == list(range(1, 17))
+    assert contiguous(after.weeks)
+    assert after.weeks[0].starts_on == date(2027, 5, 15)
+    assert after.weeks[-1].ends_on == date(2027, 9, 3)
+    assert (after.weeks[7].starts_on, after.weeks[7].completed) == (date(2027, 7, 3), 1)
+    # Every other week follows a normal 16-week progression for its position.
+    fresh = planner.create_plan("Fresh", PlanType.EXPEDITION, date(2027, 9, 4))
+    expected = training(planner, fresh.id).weeks
+    assert [shape(w) for i, w in enumerate(after.weeks) if i != 7] == [
+        shape(w) for i, w in enumerate(expected) if i != 7
+    ]
+    assert [w.kind for w in after.weeks[-3:]] == ["build", "taper", "taper"]
+
+
+def test_lengthening_after_training_starts_fills_the_new_past_weeks() -> None:
+    planner = planner_on(date(2027, 6, 1))  # weeks 1-3 of 16 (from 12 May) have started
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    before = training(planner, plan.id)
+
+    planner.set_training(plan.id, enabled=True, length_override=20, fitness_override=None)
+
+    after = training(planner, plan.id)
+    assert len(after.weeks) == 20
+    assert contiguous(after.weeks)
+    assert after.weeks[0].starts_on == date(2027, 4, 14)
+    assert [shape(w) for w in after.weeks[4:7]] == [shape(w) for w in before.weeks[:3]]
+    fresh = planner.create_plan("Fresh", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.set_training(fresh.id, enabled=True, length_override=20, fitness_override=None)
+    expected = training(planner, fresh.id).weeks
+    assert [shape(w) for w in after.weeks[:4]] == [shape(w) for w in expected[:4]]

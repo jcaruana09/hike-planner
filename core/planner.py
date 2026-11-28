@@ -9,10 +9,10 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from core import schedule
 from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
 from core.gpx import GpxRoute, parse_gpx
 from core.models import (
-    DEFAULT_TRAINING_WEEKS,
     TRAINING_ON_BY_DEFAULT,
     AltitudeTick,
     Base,
@@ -28,8 +28,6 @@ from core.training import (
     FitnessLevel,
     SessionEdit,
     SessionType,
-    WeekSpec,
-    generate_weeks,
 )
 from core.naismith import naismith_hours
 
@@ -201,7 +199,7 @@ class Planner:
         with self._sessions.begin() as s:
             _settings(s).default_fitness = fitness
             for plan in s.scalars(select(Plan).where(Plan.fitness_override.is_(None))):
-                _sync_training(plan, fitness, self._today())
+                schedule.reconcile(plan, fitness, self._today())
 
     # --- Plans -----------------------------------------------------------
 
@@ -214,7 +212,7 @@ class Planner:
                 training_enabled=type in TRAINING_ON_BY_DEFAULT,
             )
             s.add(plan)
-            _sync_training(plan, _fitness(s, plan), self._today())
+            schedule.reconcile(plan, _fitness(s, plan), self._today())
             s.flush()
             return _summary(plan)
 
@@ -240,9 +238,10 @@ class Planner:
             raise ValueError("pace factor must be positive")
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
+            moved_by = start_date - plan.start_date
             plan.name, plan.type, plan.start_date = name, type, start_date
             plan.pace_factor_override = pace_factor_override
-            _sync_training(plan, _fitness(s, plan), self._today())
+            schedule.reconcile(plan, _fitness(s, plan), self._today(), moved_by)
 
     def delete_plan(self, plan_id: int) -> None:
         with self._sessions.begin() as s:
@@ -258,7 +257,7 @@ class Planner:
             hikes = self._other_hikes(s, plan)
             weeks = [_week_view(w, n, hikes) for n, w in enumerate(plan.weeks, 1)]
             return TrainingScheduleView(
-                length_weeks=_training_length(plan),
+                length_weeks=schedule.length(plan),
                 length_override=plan.training_weeks_override,
                 fitness=_fitness(s, plan),
                 fitness_override=plan.fitness_override,
@@ -307,15 +306,9 @@ class Planner:
         """
         with self._sessions.begin() as s:
             plan = _load_plan(s, plan_id)
-            if not 1 <= week_number <= len(plan.weeks):
-                raise ValueError(f"week must be between 1 and {len(plan.weeks)}")
-            today = self._today()
-            replaceable = [
-                w for w in plan.weeks[week_number - 1 :] if not _is_history(w, today)
-            ]
-            specs = generate_weeks(len(replaceable), fitness or _fitness(s, plan))
-            for week, spec in zip(replaceable, specs):
-                _fill_week(week, spec)
+            schedule.regenerate_from(
+                plan, week_number, fitness or _fitness(s, plan), self._today()
+            )
 
     def tick_session(self, session_id: int, ticked: bool) -> WeekView:
         """Tick or untick a training session; returns its updated week."""
@@ -343,7 +336,7 @@ class Planner:
             plan.training_enabled = enabled
             plan.training_weeks_override = length_override
             plan.fitness_override = fitness_override
-            _sync_training(plan, _fitness(s, plan), self._today())
+            schedule.reconcile(plan, _fitness(s, plan), self._today())
 
     def _single_week_view(self, s: Session, week: TrainingWeek) -> WeekView:
         number = week.plan.weeks.index(week) + 1
@@ -531,12 +524,6 @@ def _apply_route(stage: Stage, route: GpxRoute) -> None:
     stage.profile_json = json.dumps(route.profile) if route.profile else None
 
 
-def _training_length(plan: Plan) -> int:
-    if plan.training_weeks_override is not None:
-        return plan.training_weeks_override
-    return DEFAULT_TRAINING_WEEKS[plan.type]
-
-
 def _load_week(s: Session, week_id: int) -> TrainingWeek:
     week = s.get(TrainingWeek, week_id)
     if week is None:
@@ -613,68 +600,6 @@ def _fitness(s: Session, plan: Plan) -> FitnessLevel:
     if plan.fitness_override is not None:
         return plan.fitness_override
     return _settings(s).default_fitness
-
-
-def _sync_training(plan: Plan, fitness: FitnessLevel, today: date) -> None:
-    """Bring a plan's stored training weeks in line with its settings, keeping history.
-
-    Weeks that have started, weeks with any ticks and edited weeks stay exactly as they
-    are. The remaining (future, untouched) weeks are regenerated so the plan counts back
-    from the hike start date over its current length. Once a plan has weeks, none are
-    added in the past, and a slot already covered by a kept week is skipped. A plan
-    with no weeks yet gets its full schedule, even if some of it has already started.
-    """
-    if not plan.training_enabled:
-        plan.weeks.clear()
-        return
-
-    fresh = not plan.weeks
-    # An edited week that would now fall on or after the hike has nothing left to train
-    # for; weeks that have started or have ticks are always kept.
-    kept = [
-        w
-        for w in plan.weeks
-        if _is_done_or_started(w, today) or (w.edited and w.starts_on < plan.start_date)
-    ]
-    plan.weeks = kept
-
-    length = _training_length(plan)
-    first_week = plan.start_date - timedelta(weeks=length)
-    for i, spec in enumerate(generate_weeks(length, fitness)):
-        starts_on = first_week + timedelta(weeks=i)
-        if starts_on <= today and not fresh:
-            continue
-        if any(abs((w.starts_on - starts_on).days) < 7 for w in kept):
-            continue
-        week = TrainingWeek(starts_on=starts_on)
-        _fill_week(week, spec)
-        plan.weeks.append(week)
-    plan.weeks.sort(key=lambda w: w.starts_on)
-
-
-def _is_history(week: TrainingWeek, today: date) -> bool:
-    """A week regeneration must not overwrite: started, ticked or edited."""
-    return _is_done_or_started(week, today) or week.edited
-
-
-def _is_done_or_started(week: TrainingWeek, today: date) -> bool:
-    return week.starts_on <= today or any(x.ticked for x in week.sessions)
-
-
-def _fill_week(week: TrainingWeek, spec: WeekSpec) -> None:
-    """Replace a week's sessions with freshly generated ones."""
-    week.kind = spec.kind
-    week.sessions = [
-        TrainingSession(
-            position=p,
-            type=x.type,
-            minutes=x.minutes,
-            hours=x.hours,
-            pack_kg=x.pack_kg,
-            ticked=False,
-        )
-        for p, x in enumerate(spec.sessions)
-    ]
 
 
 def _renumber(stages: list[Stage]) -> None:
