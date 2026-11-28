@@ -98,7 +98,7 @@ def test_uploading_gpx_adds_a_stage_and_shows_no_elevation_warning(
 
     assert response.status_code == 302
     assert len(planner.get_plan(plan.id).stages) == 1
-    assert b"no elevation data" in client.get(f"/plans/{plan.id}").data
+    assert b"no elevation data" in client.get(f"/plans/{plan.id}/route").data
 
 
 def test_uploading_an_invalid_gpx_shows_an_error(client: FlaskClient, planner: Planner) -> None:
@@ -127,8 +127,10 @@ def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
     manual_only = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     planner.add_manual_stage(manual_only.id, distance_km=10, ascent_m=1000)
 
-    assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}").data
-    assert b'id="elevation-chart"' not in client.get(f"/plans/{manual_only.id}").data
+    assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}/route").data
+    manual_route = client.get(f"/plans/{manual_only.id}/route").data
+    assert b'id="elevation-chart"' not in manual_route
+    assert b"Daily ascent" in manual_route
 
 
 def test_plan_page_shows_training_checklist_with_guidance_note(
@@ -136,7 +138,7 @@ def test_plan_page_shows_training_checklist_with_guidance_note(
 ) -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
 
-    page = client.get(f"/plans/{plan.id}").data
+    page = client.get(f"/plans/{plan.id}/training").data
 
     assert b"Week 16" in page
     assert b"not medical advice" in page
@@ -184,10 +186,12 @@ def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planne
     )
 
     assert response.status_code == 200
-    assert f'id="week-{week.id}"'.encode() in response.data
+    assert f'id="week-card-{week.id}"'.encode() in response.data
     assert b"1/5" in response.data
     assert b"<html" not in response.data
-    assert b'id="training-progress"' in response.data
+    for oob in ["training-progress", "nav-training-status", f"week-dot-{week.id}"]:
+        assert f'id="{oob}"'.encode() in response.data
+    assert response.data.count(b'hx-swap-oob="true"') == 3
 
 
 def test_week_edit_form_saves_sessions_and_returns_edited_week(
@@ -245,7 +249,7 @@ def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
     kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
 
-    response = client.get(f"/plans/{kili.id}")
+    response = client.get(f"/plans/{kili.id}/training")
 
     assert response.status_code == 200
     assert b"Ben Nevis" in response.data
@@ -256,8 +260,8 @@ def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
 ) -> None:
     kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
-    assert b"Altitude reminders" in client.get(f"/plans/{kili.id}").data
-    assert b"Altitude reminders" not in client.get(f"/plans/{munro.id}").data
+    assert b"Altitude reminders" in client.get(f"/plans/{kili.id}/altitude").data
+    assert client.get(f"/plans/{munro.id}/altitude").status_code == 404
     checklist = planner.altitude_checklist(kili.id)
     assert checklist is not None
 
@@ -270,6 +274,7 @@ def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
     assert response.status_code == 200
     assert b'id="altitude"' in response.data
     assert f"1/{checklist.total} done".encode() in response.data
+    assert b'id="nav-altitude-status" hx-swap-oob="true"' in response.data
 
 
 def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
@@ -278,7 +283,93 @@ def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
     plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
-    page = client.get(f"/plans/{plan.id}").data
+    page = client.get(f"/plans/{plan.id}/training").data
 
     assert b"Earlier week" in page
     assert b"Week 8" in page
+
+
+def test_home_page_renders_with_no_plans(client: FlaskClient) -> None:
+    page = client.get("/")
+
+    assert page.status_code == 200
+    assert b"Summit board" in page.data
+    assert b"No hikes planned yet" in page.data
+
+
+def test_home_page_renders_completed_plans_in_the_logbook() -> None:
+    planner = Planner.in_memory(today=lambda: date(2026, 12, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Tour du Mont Blanc", PlanType.THRU_HIKE, date(2026, 7, 12))
+    planner.add_manual_stage(plan.id, distance_km=170, ascent_m=10050)
+
+    page = client.get("/").data
+
+    assert b"Tour du Mont Blanc" in page
+    assert b"trained" in page
+    assert b"10,050 m" in page
+    assert b"No hikes planned yet" in page
+
+
+def test_home_page_renders_upcoming_plans_as_next_up() -> None:
+    planner = Planner.in_memory(today=lambda: date(2027, 5, 1))
+    client = create_app(planner).test_client()
+    planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+
+    page = client.get("/").data
+
+    assert b"Kilimanjaro" in page and b"Ben Nevis" in page
+    assert b"42" in page  # Ben Nevis, the nearest, in 42 days
+    assert b"Hikes appear here once" in page
+
+
+def test_every_plan_section_renders(client: FlaskClient, planner: Planner) -> None:
+    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    planner.add_manual_stage(munro.id, distance_km=17, ascent_m=1350)
+
+    for plan in (kili, munro):
+        for section in ("", "/route", "/training"):
+            assert client.get(f"/plans/{plan.id}{section}").status_code == 200, (plan, section)
+    assert client.get(f"/plans/{kili.id}/altitude").status_code == 200
+    assert b"Set up training" in client.get(f"/plans/{munro.id}").data
+
+
+def test_post_routes_redirect_to_the_section_they_change(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
+    base = f"/plans/{plan.id}"
+
+    def location(url: str, data: dict[str, str]) -> str:
+        response = client.post(url, data=data)
+        assert response.status_code == 302, url
+        return response.headers["Location"]
+
+    assert location(f"{base}/stages", {"distance_km": "5", "ascent_m": "100"}) == f"{base}/route"
+    assert location(f"{base}/training", {"enabled": "on"}) == f"{base}/training"
+    assert location(f"{base}/training/regenerate", {"week_number": "1"}) == f"{base}/training"
+    edit = {"name": "Ben Nevis", "type": "munro", "start_date": "2027-06-12"}
+    assert location(f"{base}/edit", edit) == base
+    assert location("/settings", {"default_pace_factor": "1"}) == "/"
+    assert location(f"{base}/delete", {}) == "/"
+
+
+def test_stage_inputs_hold_large_values_without_thousands_separators(
+    client: FlaskClient, planner: Planner
+) -> None:
+    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.add_manual_stage(plan.id, distance_km=6, ascent_m=1200)
+
+    page = client.get(f"/plans/{plan.id}/route").data
+
+    assert b'value="1200"' in page
+
+
+def test_a_completed_plan_page_says_completed() -> None:
+    planner = Planner.in_memory(today=lambda: date(2026, 12, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2026, 8, 22))
+
+    assert b"Completed" in client.get(f"/plans/{plan.id}").data

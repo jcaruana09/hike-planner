@@ -1,38 +1,38 @@
 {% macro session_row(i, s=none) %}
-<div class="grid grid-cols-2 gap-2 rounded-box bg-base-200 p-2 sm:grid-cols-6">
+<div class="grid grid-cols-6 gap-2 rounded-xl bg-base-200 p-3">
   {% if s %}<input type="hidden" name="id-{{ i }}" value="{{ s.id }}">{% endif %}
-  <select class="select select-bordered select-xs col-span-2" name="type-{{ i }}" aria-label="Session type">
+  <select class="select select-bordered select-sm col-span-2" name="type-{{ i }}" aria-label="Session type">
     {% if not s %}<option value="">Add session…</option>{% endif %}
     {% for t in session_types %}
     <option value="{{ t.value }}" {% if s and s.type == t %}selected{% endif %}>{{ t.label }}</option>
     {% endfor %}
   </select>
-  <input class="input input-bordered input-xs" type="number" name="minutes-{{ i }}" min="0" step="5" placeholder="min" aria-label="Minutes" value="{{ s.minutes if s and s.minutes is not none else '' }}">
-  <input class="input input-bordered input-xs" type="number" name="hours-{{ i }}" min="0" step="0.25" placeholder="hours" aria-label="Hours" value="{{ s.hours if s and s.hours is not none else '' }}">
-  <input class="input input-bordered input-xs" type="number" name="pack_kg-{{ i }}" min="0" step="0.5" placeholder="kg" aria-label="Pack kg" value="{{ s.pack_kg if s and s.pack_kg is not none else '' }}">
+  <input class="input input-bordered input-sm" type="number" name="minutes-{{ i }}" min="0" step="5" placeholder="min" aria-label="Minutes" value="{{ s.minutes if s and s.minutes is not none else '' }}">
+  <input class="input input-bordered input-sm" type="number" name="hours-{{ i }}" min="0" step="0.25" placeholder="hours" aria-label="Hours" value="{{ s.hours if s and s.hours is not none else '' }}">
+  <input class="input input-bordered input-sm" type="number" name="pack_kg-{{ i }}" min="0" step="0.5" placeholder="kg" aria-label="Pack kg" value="{{ s.pack_kg if s and s.pack_kg is not none else '' }}">
   {% if s %}
   <label class="label cursor-pointer justify-start gap-1 py-0"><input type="checkbox" class="checkbox checkbox-xs checkbox-error" name="remove-{{ i }}"><span class="label-text text-xs">Remove</span></label>
   {% else %}<span></span>{% endif %}
-  <input class="input input-bordered input-xs col-span-2 sm:col-span-6" name="note-{{ i }}" placeholder="Note (optional)" aria-label="Note" value="{{ s.note if s and s.note else '' }}">
+  <input class="input input-bordered input-sm col-span-6" name="note-{{ i }}" placeholder="Note (optional)" aria-label="Note" value="{{ s.note if s and s.note else '' }}">
 </div>
 {% endmacro %}
 
-<form class="rounded-box border border-primary p-3 space-y-2" id="week-{{ week.id }}"
+<form class="space-y-3 rounded-box border-2 border-primary bg-base-100 p-6 shadow-sm" id="week-card-{{ week.id }}"
       hx-post="{{ url_for('save_week', plan_id=plan_id, week_id=week.id) }}"
       hx-target="this" hx-swap="outerHTML">
   <div class="flex items-baseline justify-between gap-2">
-    <h3 class="font-semibold">Edit: {% include "_week_title.html" %}</h3>
-    <span class="text-xs text-base-content/60">{{ week.starts_on.strftime('%d %b') }} – {{ week.ends_on.strftime('%d %b') }}</span>
+    <h3 class="text-2xl font-extrabold">Edit {% include "_week_title.html" %}</h3>
+    <span class="text-sm text-base-content/60">{{ week.starts_on.strftime('%a %d %b') }} – {{ week.ends_on.strftime('%a %d %b %Y') }}</span>
   </div>
   {% set stored = week.sessions|rejectattr('id', 'none')|list %}
   <input type="hidden" name="rows" value="{{ stored|length + blank_rows }}">
   {% for s in stored %}{{ session_row(loop.index0, s) }}{% endfor %}
   {% for n in range(blank_rows) %}{{ session_row(stored|length + n) }}{% endfor %}
-  <p class="text-xs text-base-content/60">Changes apply to this week only. Regenerating later weeks won't overwrite it.</p>
+  <p class="text-sm text-base-content/60">Changes apply to this week only. Regenerating later weeks won't overwrite it.</p>
   <div class="flex gap-2">
-    <button class="btn btn-primary btn-xs">Save week</button>
-    <button type="button" class="btn btn-ghost btn-xs"
+    <button class="btn btn-primary btn-sm">Save week</button>
+    <button type="button" class="btn btn-ghost btn-sm"
             hx-get="{{ url_for('week_card', plan_id=plan_id, week_id=week.id) }}"
-            hx-target="#week-{{ week.id }}" hx-swap="outerHTML">Cancel</button>
+            hx-target="#week-card-{{ week.id }}" hx-swap="outerHTML">Cancel</button>
   </div>
 </form>

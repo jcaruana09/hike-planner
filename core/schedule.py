@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import NamedTuple
 
+from core.completion import is_completed
 from core.models import DEFAULT_TRAINING_WEEKS, Plan, TrainingSession, TrainingWeek
 from core.training import FitnessLevel, WeekSpec, generate_weeks, week_spec
 
@@ -40,15 +41,10 @@ def linked_hikes(week: TrainingWeek, others: Sequence[Plan]) -> list[Plan]:
     return [o for o in others if week.starts_on <= o.start_date <= ends_on]
 
 
-def hike_done(hike: Plan, today: date) -> bool:
-    """A Linked hike counts as a ticked long-hike Session once its last day is over."""
-    last_day = hike.start_date + timedelta(days=max(1, len(hike.stages)) - 1)
-    return last_day < today
-
-
 def has_ticks(week: TrainingWeek, today: date, others: Sequence[Plan]) -> bool:
+    """A ticked Session, or a Linked hike that counts as ticked because it's completed."""
     return any(x.ticked for x in week.sessions) or any(
-        hike_done(h, today) for h in linked_hikes(week, others)
+        is_completed(h, today) for h in linked_hikes(week, others)
     )
 
 

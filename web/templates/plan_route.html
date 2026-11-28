@@ -1,0 +1,133 @@
+{% extends "plan_base.html" %}
+{% block section %}
+<section class="space-y-6">
+  <div class="flex items-end justify-between">
+    <h2 class="text-3xl font-extrabold">Route</h2>
+    <p class="tabular text-base-content/70">{{ plan.totals.distance_km|num }} km · {{ plan.totals.ascent_m|whole }} m up · {{ plan.totals.time_hours|hours }} · pace ×{{ plan.pace_factor }}</p>
+  </div>
+
+  {% if profile %}
+  <div class="rounded-box bg-base-100 p-6 shadow-sm">
+    <p class="mb-3 font-bold">Elevation profile</p>
+    <div class="relative h-64 w-full"><canvas id="elevation-chart" aria-label="Elevation profile" role="img"></canvas></div>
+    <p class="mt-2 text-xs text-base-content/60">From GPX stages. Manual stages count in the totals but have no profile, so they show as gaps.</p>
+  </div>
+  <script type="application/json" id="elevation-data">{{ profile|tojson }}</script>
+  <script>
+    (() => {
+      const css = getComputedStyle(document.documentElement);
+      const colour = (v, a = 1) => `oklch(${css.getPropertyValue(v).trim()} / ${a})`;
+      const palette = ["--p", "--s", "--a", "--n"];
+      const datasets = JSON.parse(document.getElementById("elevation-data").textContent).map((d, i) => ({
+        ...d, showLine: true, fill: "origin", pointRadius: 0, borderWidth: 2, tension: 0.2,
+        borderColor: colour(palette[i % palette.length]),
+        backgroundColor: colour(palette[i % palette.length], 0.15),
+      }));
+      new Chart(document.getElementById("elevation-chart"), {
+        type: "scatter",
+        data: { datasets },
+        options: {
+          maintainAspectRatio: false,
+          interaction: { mode: "nearest", intersect: false },
+          plugins: {
+            legend: { display: datasets.length > 1 },
+            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} m at ${ctx.parsed.x.toFixed(1)} km` } },
+          },
+          scales: {
+            x: { type: "linear", min: 0, title: { display: true, text: "Distance (km)" } },
+            y: { title: { display: true, text: "Elevation (m)" } },
+          },
+        },
+      });
+    })();
+  </script>
+  {% elif plan.stages %}
+  <div class="rounded-box bg-base-100 p-6 shadow-sm">
+    <p class="mb-1 font-bold">Daily ascent</p>
+    <p class="mb-4 text-sm text-base-content/60">No GPX profile yet, so this shows ascent per day from the stages.</p>
+    <div class="flex h-48 items-end gap-3">
+      {% for b in ascent_bars %}
+      <div class="flex h-full flex-1 flex-col items-center justify-end gap-1">
+        <span class="tabular text-xs font-semibold">{{ b.value|whole }} m</span>
+        <div class="w-full rounded-t-lg bg-primary/70" style="height: {{ b.pct }}%"></div>
+        <span class="text-xs text-base-content/60">{{ b.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if plan.stages %}
+  <div class="overflow-hidden rounded-box bg-base-100 shadow-sm">
+    <table class="table">
+      <thead><tr><th>Day</th><th>Source</th><th>Distance (km)</th><th>Ascent (m)</th><th>Time</th><th></th></tr></thead>
+      <tbody class="tabular">
+        {% for stage in plan.stages %}
+        {% set base = '/plans/' ~ plan.id ~ '/stages/' ~ stage.id %}
+        {% set is_gpx = stage.source == 'gpx' %}
+        <tr>
+          <td class="font-bold">{{ stage.number }}</td>
+          <td><span class="badge badge-ghost badge-sm">{{ 'GPX' if is_gpx else 'Manual' }}</span></td>
+          {% if is_gpx %}
+          <td>{{ stage.distance_km|num }}</td>
+          <td>
+            {% if stage.warning %}
+            <input form="stage-{{ stage.id }}" class="input input-bordered input-warning input-sm w-24" type="number" name="ascent_m" step="1" min="0" placeholder="Ascent" required>
+            {% else %}{{ stage.ascent_m|whole }}{% endif %}
+          </td>
+          {% else %}
+          <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="distance_km" step="0.1" min="0" value="{{ stage.distance_km|plain }}" required></td>
+          <td><input form="stage-{{ stage.id }}" class="input input-bordered input-sm w-24" type="number" name="ascent_m" step="1" min="0" value="{{ stage.ascent_m|plain }}" required></td>
+          {% endif %}
+          <td>{{ stage.time_hours|hours }}</td>
+          <td>
+            <div class="join justify-end">
+              {% if not is_gpx or stage.warning %}
+              <form id="stage-{{ stage.id }}" method="post" action="{{ base }}/{{ 'ascent' if is_gpx else 'edit' }}"><button class="btn btn-sm join-item" title="Save stage">Save</button></form>
+              {% endif %}
+              {% if is_gpx %}
+              <form method="post" action="{{ base }}/gpx" enctype="multipart/form-data">
+                <label class="btn btn-sm join-item" title="Replace this stage's GPX">Replace GPX<input type="file" name="gpx" accept=".gpx" class="hidden" onchange="this.form.submit()"></label>
+              </form>
+              {% endif %}
+              <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number - 1 }}"><button class="btn btn-sm join-item" title="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
+              <form method="post" action="{{ base }}/move"><input type="hidden" name="to_number" value="{{ stage.number + 1 }}"><button class="btn btn-sm join-item" title="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+              <form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete stage {{ stage.number }}?')"><button class="btn btn-sm btn-error btn-outline join-item" title="Delete stage">✕</button></form>
+            </div>
+          </td>
+        </tr>
+        {% if stage.warning %}
+        <tr><td colspan="6" class="pt-0"><div class="alert alert-warning py-2 text-sm">⚠ Day {{ stage.number }}: {{ stage.warning }}</div></td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="rounded-box bg-base-100 p-6 shadow-sm">
+    <p class="mb-4 font-bold">Add a stage</p>
+    <div class="grid grid-cols-2 gap-8">
+      <form class="space-y-3" method="post" enctype="multipart/form-data" action="{{ url_for('add_gpx_stage', plan_id=plan.id) }}">
+        <p class="text-sm text-base-content/70">From a GPX file. Distance, ascent and the profile come from the track.</p>
+        <input class="file-input file-input-bordered w-full" type="file" name="gpx" accept=".gpx" required aria-label="GPX file">
+        <button class="btn btn-primary">Add from GPX</button>
+      </form>
+      <form class="space-y-3" method="post" action="{{ url_for('add_stage', plan_id=plan.id) }}">
+        <p class="text-sm text-base-content/70">Or by hand, e.g. from an operator itinerary.</p>
+        <div class="flex gap-3">
+          <label class="form-control flex-1">
+            <span class="label-text">Distance (km)</span>
+            <input class="input input-bordered" type="number" name="distance_km" step="0.1" min="0" required>
+          </label>
+          <label class="form-control flex-1">
+            <span class="label-text">Ascent (m)</span>
+            <input class="input input-bordered" type="number" name="ascent_m" step="1" min="0" required>
+          </label>
+        </div>
+        <button class="btn btn-outline">Add manual stage</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

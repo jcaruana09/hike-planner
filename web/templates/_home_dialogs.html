@@ -1,0 +1,47 @@
+{% set settings = personal_settings() %}
+<dialog id="new-plan" class="modal">
+  <form class="modal-box space-y-3" method="post" action="{{ url_for('create_plan') }}">
+    <h3 class="text-lg font-bold">New plan</h3>
+    <label class="form-control">
+      <span class="label-text">Name</span>
+      <input class="input input-bordered" name="name" required placeholder="e.g. Cape Wrath Trail">
+    </label>
+    <label class="form-control">
+      <span class="label-text">Type</span>
+      <select class="select select-bordered" name="type">
+        {% for t in plan_types %}<option value="{{ t.value }}">{{ t.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="form-control">
+      <span class="label-text">Start date</span>
+      <input class="input input-bordered" type="date" name="start_date" required>
+    </label>
+    <div class="modal-action">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary">Create plan</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings" class="modal">
+  <form class="modal-box space-y-3" method="post" action="{{ url_for('update_settings') }}">
+    <h3 class="text-lg font-bold">Personal settings</h3>
+    <label class="form-control">
+      <span class="label-text">Default pace factor</span>
+      <input class="input input-bordered" type="number" name="default_pace_factor" step="0.05" min="0.1"
+             value="{{ settings.default_pace_factor }}" required>
+      <span class="label-text-alt mt-1">Multiplies Naismith times. 1.0 = standard pace.</span>
+    </label>
+    <label class="form-control">
+      <span class="label-text">Starting fitness level</span>
+      <select class="select select-bordered" name="default_fitness">
+        {% for f in fitness_levels %}<option value="{{ f.value }}" {% if f == settings.default_fitness %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+      </select>
+      <span class="label-text-alt mt-1">Sets week 1 volume of training.</span>
+    </label>
+    <div class="modal-action">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary">Save</button>
+    </div>
+  </form>
+</dialog>

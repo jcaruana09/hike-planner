@@ -1,4 +1,4 @@
-<div id="training-progress" class="flex items-center gap-3"{% if oob %} hx-swap-oob="true"{% endif %}>
-  <progress class="progress progress-success w-40" value="{{ training.completed }}" max="{{ training.total }}"></progress>
-  <span class="text-sm">{{ training.completed }}/{{ training.total }} sessions done</span>
+<div id="training-progress" class="w-56"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <div class="mb-1 flex justify-between text-sm"><span class="font-semibold">Overall</span><span class="tabular">{{ training.completed }}/{{ training.total }} sessions</span></div>
+  <progress class="progress progress-primary" value="{{ training.completed }}" max="{{ training.total or 1 }}"></progress>
 </div>

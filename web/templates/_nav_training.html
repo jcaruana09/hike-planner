@@ -1,0 +1,1 @@
+<span id="nav-training-status"{% if oob %} hx-swap-oob="true"{% endif %}>{{ training.completed ~ '/' ~ training.total if training else 'Off' }}</span>
