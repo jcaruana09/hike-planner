@@ -4,12 +4,12 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Track name comes from `<trk><name>`, else `<metadata><name>`, else `None`
-- [ ] A timestamped GPX gives its first local date, and points are grouped by local calendar day
-- [ ] Each day has distance, smoothed ascent, profile, elapsed seconds and moving seconds (gpxpy moving data)
-- [ ] A GPX without timestamps gives one day with no date and no times
-- [ ] Several timestamped files merge in time order before the split. Mixing in a timestamp-less file raises `InvalidGpx` with a clear message
-- [ ] New fixtures: timestamped single-day, timestamped two-day, and two single-day files
-- [ ] Existing GPX Stage behaviour and tests are unchanged, and mypy passes
+- [x] Track name comes from `<trk><name>`, else `<metadata><name>`, else `None`
+- [x] A timestamped GPX gives its first local date, and points are grouped by local calendar day
+- [x] Each day has distance, smoothed ascent, profile, elapsed seconds and moving seconds (gpxpy moving data)
+- [x] A GPX without timestamps gives one day with no date and no times
+- [x] Several timestamped files merge in time order before the split. Mixing in a timestamp-less file raises `InvalidGpx` with a clear message
+- [x] New fixtures: timestamped single-day, timestamped two-day, and two single-day files
+- [x] Existing GPX Stage behaviour and tests are unchanged, and mypy passes

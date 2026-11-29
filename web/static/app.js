@@ -1,6 +1,7 @@
 // Small client-side behaviour. Nothing here saves data: forms and HTMX do that.
 //   data-open="<dialog id>" / data-close      open and close dialogs and the drawer
 //   data-period / data-period-link            Summit board period toggle
+//   #adjust / #log                            open the Adjust plan or Log a hike dialog
 //   data-week-panel / data-week-link / data-week-step   selected training Week (#week-<key>)
 (() => {
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -30,6 +31,7 @@
   document.addEventListener("htmx:afterSettle", () => selectWeek(selected, false));
 
   if (hash === "adjust") document.getElementById("adjust-plan")?.showModal();
+  if (hash === "log") document.getElementById("log-hike")?.showModal();
 
   // --- Clicks ---------------------------------------------------------------
   document.addEventListener("click", (e) => {

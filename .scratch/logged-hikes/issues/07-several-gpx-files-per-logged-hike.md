@@ -4,10 +4,10 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Logging two single-day files gives one Logged hike with two Logged stages, dated from the first file
-- [ ] Files uploaded out of order are merged in time order
-- [ ] A timestamp-less file mixed with others is rejected with a clear message on the form
-- [ ] Replace GPX accepts several files, and all raw files are stored with the Logged hike
-- [ ] Core tests and a web smoke test, and mypy passes
+- [x] Logging two single-day files gives one Logged hike with two Logged stages, dated from the first file
+- [x] Files uploaded out of order are merged in time order
+- [x] A timestamp-less file mixed with others is rejected with a clear message on the form
+- [x] Replace GPX accepts several files, and all raw files are stored with the Logged hike
+- [x] Core tests and a web smoke test, and mypy passes

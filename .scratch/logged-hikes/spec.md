@@ -1,6 +1,6 @@
 # Spec: Logged hikes (backfill the Logbook from GPX) and new Plan types
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 

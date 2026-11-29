@@ -41,3 +41,37 @@
 {% macro type_badge(type, size="") -%}
 <span class="badge badge-secondary {{ size }}">{{ type.label }}</span>
 {%- endmacro %}
+
+{# The "Log a hike" dialog. From a plan page it is prefilled and linked to that plan. #}
+{% macro log_hike_dialog(name="", type=none, plan_id=none) -%}
+<dialog id="log-hike" class="modal">
+  <form class="modal-box space-y-3" method="post" enctype="multipart/form-data" action="{{ url_for('log_hike') }}">
+    <h3 class="text-lg font-bold">Log a hike</h3>
+    {% if plan_id is not none %}<input type="hidden" name="plan_id" value="{{ plan_id }}">{% endif %}
+    <label class="form-control">
+      <span class="label-text">GPX file(s)</span>
+      <input class="file-input file-input-bordered w-full" type="file" name="gpx" accept=".gpx" multiple required>
+      <span class="label-text-alt mt-1">One file, or one per day from your watch. The date and days come from its timestamps.</span>
+    </label>
+    <label class="form-control">
+      <span class="label-text">Name</span>
+      <input class="input input-bordered" name="name" value="{{ name }}" placeholder="Leave blank to use the GPX track name">
+    </label>
+    <label class="form-control">
+      <span class="label-text">Type</span>
+      <select class="select select-bordered" name="type">
+        {% for t in plan_types %}<option value="{{ t.value }}" {% if t == type %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="form-control">
+      <span class="label-text">Date</span>
+      <input class="input input-bordered" type="date" name="start_date">
+      <span class="label-text-alt mt-1">Only needed if the GPX has no timestamps, or to override them.</span>
+    </label>
+    <div class="modal-action">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary">Log hike</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}

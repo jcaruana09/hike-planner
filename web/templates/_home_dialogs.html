@@ -1,3 +1,4 @@
+{% import "_macros.html" as ui %}
 {% set settings = personal_settings() %}
 <dialog id="new-plan" class="modal">
   <form class="modal-box space-y-3" method="post" action="{{ url_for('create_plan') }}">
@@ -45,3 +46,5 @@
     </div>
   </form>
 </dialog>
+
+{{ ui.log_hike_dialog() }}

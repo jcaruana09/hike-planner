@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from core import schedule
 from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
-from core.completion import is_completed, trail_days
+from core.completion import is_completed
 from core.gpx import GpxRecording, GpxRoute, parse_gpx, parse_recording
 from core.models import (
     TRAINING_ON_BY_DEFAULT,

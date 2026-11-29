@@ -8,8 +8,10 @@ from flask import Flask, abort, redirect, render_template, request, url_for
 from werkzeug.wrappers import Response
 
 from core import (
+    CannotLogHike,
     FitnessLevel,
     InvalidGpx,
+    LoggedHikeNotFound,
     PlanNotFound,
     PlanType,
     Planner,
@@ -53,6 +55,21 @@ def _plan_fields() -> tuple[str, PlanType, date]:
     if not name:
         _bad_request()
     return name, plan_type, start_date
+
+
+def _optional_date_field(name: str) -> date | None:
+    raw = request.form.get(name, "").strip()
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        _bad_request()
+
+
+def _type_field() -> PlanType:
+    try:
+        return PlanType(request.form["type"])
+    except (KeyError, ValueError):
+        _bad_request()
 
 
 def _float_field(name: str) -> float:
@@ -114,6 +131,14 @@ def _uploaded_file(name: str) -> bytes:
     return data
 
 
+def _uploaded_files(name: str) -> list[bytes]:
+    """Every file chosen in a `multiple` file input, in the order given."""
+    files = [f.read() for f in request.files.getlist(name) if f.filename]
+    if not files:
+        raise InvalidGpx("Choose a GPX file to upload.")
+    return files
+
+
 def create_app(planner: Planner | None = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # GPX uploads
@@ -137,12 +162,14 @@ def create_app(planner: Planner | None = None) -> Flask:
     @app.errorhandler(StageNotFound)
     @app.errorhandler(SessionNotFound)
     @app.errorhandler(WeekNotFound)
+    @app.errorhandler(LoggedHikeNotFound)
     @app.errorhandler(404)
     def not_found(_: Exception) -> tuple[str, int]:
         return render_template("not_found.html"), 404
 
     @app.errorhandler(InvalidGpx)
-    def invalid_gpx(e: InvalidGpx) -> tuple[str, int]:
+    @app.errorhandler(CannotLogHike)
+    def invalid_gpx(e: ValueError) -> tuple[str, int]:
         return render_template("bad_request.html", message=str(e)), 400
 
     @app.errorhandler(ValueError)
@@ -187,6 +214,7 @@ def create_app(planner: Planner | None = None) -> Flask:
             "home.html",
             upcoming=upcoming,
             logbook=planner.logbook(),
+            unlogged=planner.unlogged_completed_plans(),
             boards=boards,
             sparks={u.plan.id: present.sparkline(u.profile, 300, 60) for u in upcoming},
             ascent_bars={u.plan.id: present.ascent_bars(u.stage_ascents) for u in upcoming},
@@ -226,6 +254,41 @@ def create_app(planner: Planner | None = None) -> Flask:
     @app.post("/plans/<int:plan_id>/delete")
     def delete_plan(plan_id: int) -> Response:
         planner.delete_plan(plan_id)
+        return redirect(url_for("plan_list"))
+
+    # --- Logged hikes ------------------------------------------------------
+
+    @app.post("/logged")
+    def log_hike() -> Response:
+        hike = planner.log_hike(
+            request.form.get("name"),
+            _type_field(),
+            _uploaded_files("gpx"),
+            _optional_date_field("start_date"),
+            plan_id=_optional_int_field("plan_id"),
+        )
+        return redirect(url_for("logged_hike", hike_id=hike.id))
+
+    @app.get("/logged/<int:hike_id>")
+    def logged_hike(hike_id: int) -> str:
+        hike = planner.get_logged_hike(hike_id)
+        return render_template(
+            "logged_hike.html", hike=hike, profile=present.chart_series(hike.profile)
+        )
+
+    @app.post("/logged/<int:hike_id>/edit")
+    def edit_logged_hike(hike_id: int) -> Response:
+        planner.update_logged_hike(hike_id, *_plan_fields())
+        return redirect(url_for("logged_hike", hike_id=hike_id))
+
+    @app.post("/logged/<int:hike_id>/gpx")
+    def replace_logged_hike_gpx(hike_id: int) -> Response:
+        planner.replace_logged_hike_gpx(hike_id, _uploaded_files("gpx"))
+        return redirect(url_for("logged_hike", hike_id=hike_id))
+
+    @app.post("/logged/<int:hike_id>/delete")
+    def delete_logged_hike(hike_id: int) -> Response:
+        planner.delete_logged_hike(hike_id)
         return redirect(url_for("plan_list"))
 
     # --- Training ----------------------------------------------------------

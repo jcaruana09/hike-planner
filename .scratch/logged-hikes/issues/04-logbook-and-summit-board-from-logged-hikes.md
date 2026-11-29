@@ -4,11 +4,11 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `logbook()` returns Logged hikes newest first, with id, name, type, date, distance, ascent, days (Logged stage count), highest point, moving time (None without timestamps) and trained
-- [ ] Trained is true only when the linked Plan has training on
-- [ ] `summit_board` totals, records and buckets come from Logged hikes. The year filter uses the Logged hike's date
-- [ ] Completed plans with no Logged hike no longer appear in either
-- [ ] The Logbook table shows moving time (blank when unknown)
-- [ ] The existing Logbook and Summit board tests are rewritten against Logged hikes, and mypy passes
+- [x] `logbook()` returns Logged hikes newest first, with id, name, type, date, distance, ascent, days (Logged stage count), highest point, moving time (None without timestamps) and trained
+- [x] Trained is true only when the linked Plan has training on
+- [x] `summit_board` totals, records and buckets come from Logged hikes. The year filter uses the Logged hike's date
+- [x] Completed plans with no Logged hike no longer appear in either
+- [x] The Logbook table shows moving time (blank when unknown)
+- [x] The existing Logbook and Summit board tests are rewritten against Logged hikes, and mypy passes

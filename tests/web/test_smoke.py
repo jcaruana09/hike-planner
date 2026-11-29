@@ -5,8 +5,15 @@ from datetime import date
 import pytest
 from flask.testing import FlaskClient
 
+from io import BytesIO
+from pathlib import Path
+
 from core import PlanType, Planner
 from web import create_app
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+TIMED = (FIXTURES / "timed_hike.gpx").read_bytes()  # Ben Lomond by the Ptarmigan, 3 May 2025
+UNTIMED = (FIXTURES / "climb.gpx").read_bytes()
 
 
 @pytest.fixture
@@ -297,18 +304,30 @@ def test_home_page_renders_with_no_plans(client: FlaskClient) -> None:
     assert b"No hikes planned yet" in page.data
 
 
-def test_home_page_renders_completed_plans_in_the_logbook() -> None:
+def test_home_page_renders_logged_hikes_in_the_logbook() -> None:
     planner = Planner.in_memory(today=lambda: date(2026, 12, 1))
     client = create_app(planner).test_client()
-    plan = planner.create_plan("Tour du Mont Blanc", PlanType.THRU_HIKE, date(2026, 7, 12))
-    planner.add_manual_stage(plan.id, distance_km=170, ascent_m=10050)
+    plan = planner.create_plan("Tour du Mont Blanc", PlanType.THRU_HIKE, date(2025, 5, 3))
+    hike = planner.log_hike(None, PlanType.THRU_HIKE, [TIMED], None, plan_id=plan.id)
 
     page = client.get("/").data
 
-    assert b"Tour du Mont Blanc" in page
+    assert b"Ben Lomond by the Ptarmigan" in page
+    assert f'href="/logged/{hike.id}"'.encode() in page
     assert b"trained" in page
-    assert b"10,050 m" in page
+    assert b"1h 00m" in page  # moving time
     assert b"No hikes planned yet" in page
+
+
+def test_home_page_nudges_to_log_completed_plans() -> None:
+    planner = Planner.in_memory(today=lambda: date(2026, 12, 1))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Ben Lawers", PlanType.MUNRO, date(2026, 5, 2))
+
+    page = client.get("/").data
+
+    assert b"Ben Lawers" in page
+    assert f'href="/plans/{plan.id}#log"'.encode() in page
 
 
 def test_home_page_renders_upcoming_plans_as_next_up() -> None:
@@ -321,7 +340,7 @@ def test_home_page_renders_upcoming_plans_as_next_up() -> None:
 
     assert b"Kilimanjaro" in page and b"Ben Nevis" in page
     assert b"42" in page  # Ben Nevis, the nearest, in 42 days
-    assert b"Hikes appear here once" in page
+    assert b"Hikes appear here once you log them" in page
 
 
 def test_every_plan_section_renders(client: FlaskClient, planner: Planner) -> None:
@@ -373,3 +392,83 @@ def test_a_completed_plan_page_says_completed() -> None:
     plan = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2026, 8, 22))
 
     assert b"Completed" in client.get(f"/plans/{plan.id}").data
+
+
+def test_logging_a_hike_via_form_redirects_to_its_page(
+    client: FlaskClient, planner: Planner
+) -> None:
+    response = client.post(
+        "/logged",
+        data={
+            "name": "",
+            "type": "munro",
+            "start_date": "",
+            "gpx": [(BytesIO(TIMED), "hike.gpx")],
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    [entry] = planner.logbook()
+    assert response.headers["Location"] == f"/logged/{entry.id}"
+    page = client.get(f"/logged/{entry.id}").data
+    assert b"Ben Lomond by the Ptarmigan" in page
+    assert b'id="elevation-chart"' in page
+    assert b"1h 30m" in page  # elapsed time
+
+
+def test_logging_a_hike_without_a_date_shows_why(client: FlaskClient) -> None:
+    response = client.post(
+        "/logged",
+        data={"name": "Ben Lomond", "type": "munro", "gpx": (BytesIO(UNTIMED), "hike.gpx")},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    assert b"date" in response.data
+
+
+def test_logged_hike_page_edits_replaces_and_deletes(
+    client: FlaskClient, planner: Planner
+) -> None:
+    hike = planner.log_hike("Ben Lomond", PlanType.MUNRO, [UNTIMED], date(2019, 8, 1))
+    base = f"/logged/{hike.id}"
+
+    edit = {"name": "Ben Lomond", "type": "wild_camping", "start_date": "2019-08-02"}
+    assert client.post(f"{base}/edit", data=edit).headers["Location"] == base
+    assert planner.get_logged_hike(hike.id).type == PlanType.WILD_CAMPING
+    response = client.post(
+        f"{base}/gpx",
+        data={"gpx": (BytesIO(TIMED), "hike.gpx")},
+        content_type="multipart/form-data",
+    )
+    assert response.headers["Location"] == base
+    assert planner.get_logged_hike(hike.id).stages[0].ascent_m == 400
+    assert client.post(f"{base}/delete").headers["Location"] == "/"
+    assert client.get(base).status_code == 404
+
+
+def test_plan_page_offers_log_this_hike_then_links_to_the_logged_hike() -> None:
+    planner = Planner.in_memory(today=lambda: date(2025, 5, 3))
+    client = create_app(planner).test_client()
+    plan = planner.create_plan("Ben Lomond", PlanType.MUNRO, date(2025, 5, 3))
+
+    page = client.get(f"/plans/{plan.id}").data
+    assert b"Log this hike" in page
+    assert f'name="plan_id" value="{plan.id}"'.encode() in page
+
+    response = client.post(
+        "/logged",
+        data={
+            "name": "Ben Lomond",
+            "type": "munro",
+            "plan_id": str(plan.id),
+            "gpx": (BytesIO(TIMED), "hike.gpx"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+
+    page = client.get(f"/plans/{plan.id}").data
+    assert b"Log this hike" not in page
+    assert response.headers["Location"].encode() in page
