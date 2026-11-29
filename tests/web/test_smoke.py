@@ -472,3 +472,19 @@ def test_plan_page_offers_log_this_hike_then_links_to_the_logged_hike() -> None:
     page = client.get(f"/plans/{plan.id}").data
     assert b"Log this hike" not in page
     assert response.headers["Location"].encode() in page
+
+
+def test_logging_several_gpx_files_makes_one_multi_day_hike(
+    client: FlaskClient, planner: Planner
+) -> None:
+    files = [(BytesIO((FIXTURES / n).read_bytes()), n) for n in ("day_two.gpx", "day_one.gpx")]
+
+    response = client.post(
+        "/logged",
+        data={"name": "Glen Affric", "type": "wild_camping", "gpx": files},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    [entry] = planner.logbook()
+    assert (entry.start_date, entry.days) == (date(2025, 7, 10), 2)
