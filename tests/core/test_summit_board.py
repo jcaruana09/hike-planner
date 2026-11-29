@@ -16,7 +16,7 @@ def planner_with_history() -> Planner:
     planner.add_manual_stage(whw.id, distance_km=74, ascent_m=2000)
     ben = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2026, 8, 22))
     planner.add_gpx_stage(ben.id, CLIMB)
-    future = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    future = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.add_manual_stage(future.id, distance_km=500, ascent_m=5000)
     return planner
 

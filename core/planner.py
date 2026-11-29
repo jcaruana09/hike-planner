@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
-from sqlalchemy import Engine, create_engine, select
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -239,6 +239,7 @@ class Planner:
     def __init__(self, engine: Engine, today: Callable[[], date] = date.today) -> None:
         """`today` is the clock used to tell past training weeks from future ones."""
         Base.metadata.create_all(engine)
+        _migrate(engine)
         self._sessions = sessionmaker(engine, expire_on_commit=False)
         self._today = today
 
@@ -518,10 +519,10 @@ class Planner:
     # --- Altitude reminders --------------------------------------------------
 
     def altitude_checklist(self, plan_id: int) -> AltitudeChecklist | None:
-        """The altitude reminders checklist; only expedition plans have one."""
+        """The altitude reminders checklist; only high-altitude summit plans have one."""
         with self._sessions() as s:
             plan = _load_plan(s, plan_id)
-            if plan.type != PlanType.EXPEDITION:
+            if plan.type != PlanType.HIGH_ALTITUDE_SUMMIT:
                 return None
             ticked = {t.item_key for t in plan.altitude_ticks}
             items = [ChecklistItem(k, text, k in ticked) for k, text in ALTITUDE_REMINDERS]
@@ -643,6 +644,13 @@ class Planner:
             days_to_go=(plan.start_date - self._today()).days,
             completed=is_completed(plan, self._today()),
         )
+
+
+def _migrate(engine: Engine) -> None:
+    """Bring data stored by older versions up to date. Every step is idempotent."""
+    with engine.begin() as conn:
+        # Expedition was split into the newer types; its plans were high-altitude summits.
+        conn.execute(text("UPDATE plan SET type = 'HIGH_ALTITUDE_SUMMIT' WHERE type = 'EXPEDITION'"))
 
 
 def _settings(s: Session) -> Settings:

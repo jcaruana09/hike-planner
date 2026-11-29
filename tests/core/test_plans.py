@@ -11,12 +11,12 @@ def planner() -> Planner:
 
 
 def test_created_plan_appears_in_plan_list(planner: Planner) -> None:
-    planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     plans = planner.list_plans()
 
     assert [(p.name, p.type, p.start_date) for p in plans] == [
-        ("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+        ("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     ]
 
 

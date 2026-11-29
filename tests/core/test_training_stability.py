@@ -22,14 +22,14 @@ def week_ids(planner: Planner, plan_id: int) -> list[int]:
 
 def test_renaming_a_plan_or_changing_its_pace_leaves_its_weeks_untouched() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kili", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kili", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     before = training(planner, plan.id)
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, KILI_START, pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START, pace_factor_override=None
     )
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, KILI_START, pace_factor_override=1.3
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START, pace_factor_override=1.3
     )
 
     assert training(planner, plan.id).weeks == before.weeks
@@ -37,11 +37,11 @@ def test_renaming_a_plan_or_changing_its_pace_leaves_its_weeks_untouched() -> No
 
 def test_moving_the_hike_keeps_week_ids_when_the_number_of_slots_is_unchanged() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     before = week_ids(planner, plan.id)
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 8), pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 8), pace_factor_override=None
     )
 
     after = training(planner, plan.id)
@@ -51,7 +51,7 @@ def test_moving_the_hike_keeps_week_ids_when_the_number_of_slots_is_unchanged() 
 
 def test_refilling_a_slot_with_a_new_fitness_keeps_its_week_id() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     before = week_ids(planner, plan.id)
 
     planner.set_training(
@@ -67,7 +67,7 @@ def test_refilling_a_slot_with_a_new_fitness_keeps_its_week_id() -> None:
 
 def test_lengthening_keeps_existing_week_ids_and_adds_new_weeks() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     before = week_ids(planner, plan.id)
 
     planner.set_training(plan.id, enabled=True, length_override=18, fitness_override=None)
@@ -92,7 +92,7 @@ def test_changing_the_type_with_a_length_override_leaves_the_weeks_untouched() -
 
 def test_resubmitting_unchanged_training_settings_leaves_the_weeks_untouched() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     before = training(planner, plan.id)
 
     planner.set_training(plan.id, enabled=True, length_override=None, fitness_override=None)
@@ -102,7 +102,7 @@ def test_resubmitting_unchanged_training_settings_leaves_the_weeks_untouched() -
 
 def test_changing_the_default_fitness_resyncs_only_plans_that_follow_it() -> None:
     planner = planner_on(date(2027, 4, 1))
-    follows = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    follows = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     own_level = planner.create_plan("Pennine Way", PlanType.THRU_HIKE, KILI_START)
     planner.set_training(
         own_level.id, enabled=True, length_override=None, fitness_override=FitnessLevel.FIT

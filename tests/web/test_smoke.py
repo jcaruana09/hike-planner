@@ -20,7 +20,7 @@ def client(planner: Planner) -> FlaskClient:
 
 
 def test_plan_list_page_renders(client: FlaskClient, planner: Planner) -> None:
-    planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     response = client.get("/")
 
@@ -57,7 +57,7 @@ def test_editing_a_plan_via_form_saves_details_and_pace_override(
         f"/plans/{plan.id}/edit",
         data={
             "name": "Kilimanjaro",
-            "type": "expedition",
+            "type": "high_altitude_summit",
             "start_date": "2027-09-15",
             "pace_factor_override": "1.5",
         },
@@ -124,7 +124,7 @@ def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
     climb = (Path(__file__).parent.parent / "fixtures" / "climb.gpx").read_bytes()
     with_gpx = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.add_gpx_stage(with_gpx.id, climb)
-    manual_only = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    manual_only = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.add_manual_stage(manual_only.id, distance_km=10, ascent_m=1000)
 
     assert b'id="elevation-chart"' in client.get(f"/plans/{with_gpx.id}/route").data
@@ -136,7 +136,7 @@ def test_plan_page_shows_elevation_chart_only_when_there_is_profile_data(
 def test_plan_page_shows_training_checklist_with_guidance_note(
     client: FlaskClient, planner: Planner
 ) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     page = client.get(f"/plans/{plan.id}/training").data
 
@@ -174,7 +174,7 @@ def test_settings_form_saves_default_fitness(client: FlaskClient, planner: Plann
 
 
 def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     training = planner.get_training_schedule(plan.id)
     assert training is not None
     week = training.weeks[0]
@@ -197,7 +197,7 @@ def test_htmx_tick_returns_the_updated_week_fragment(client: FlaskClient, planne
 def test_week_edit_form_saves_sessions_and_returns_edited_week(
     client: FlaskClient, planner: Planner
 ) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     training = planner.get_training_schedule(plan.id)
     assert training is not None
     week = training.weeks[0]
@@ -228,7 +228,7 @@ def test_week_edit_form_saves_sessions_and_returns_edited_week(
 
 
 def test_regenerate_form_restarts_from_the_given_week(client: FlaskClient, planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     response = client.post(
         f"/plans/{plan.id}/training/regenerate", data={"week_number": "9", "fitness": "beginner"}
@@ -246,7 +246,7 @@ def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
     from core import FitnessLevel
 
     planner.set_default_fitness(FitnessLevel.BEGINNER)  # overlap adds a session without an id
-    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    kili = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
 
     response = client.get(f"/plans/{kili.id}/training")
@@ -255,10 +255,10 @@ def test_plan_page_shows_overlapping_hike_as_a_long_hike_session(
     assert b"Ben Nevis" in response.data
 
 
-def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
+def test_altitude_checklist_renders_for_high_altitude_summits_and_ticks_via_htmx(
     client: FlaskClient, planner: Planner
 ) -> None:
-    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    kili = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     assert b"Altitude reminders" in client.get(f"/plans/{kili.id}/altitude").data
     assert client.get(f"/plans/{munro.id}/altitude").status_code == 404
@@ -280,7 +280,7 @@ def test_altitude_checklist_renders_for_expeditions_and_ticks_via_htmx(
 def test_plan_page_labels_history_weeks_outside_the_schedule() -> None:
     planner = Planner.in_memory(today=lambda: date(2027, 6, 1))
     client = create_app(planner).test_client()
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
     page = client.get(f"/plans/{plan.id}/training").data
@@ -314,7 +314,7 @@ def test_home_page_renders_completed_plans_in_the_logbook() -> None:
 def test_home_page_renders_upcoming_plans_as_next_up() -> None:
     planner = Planner.in_memory(today=lambda: date(2027, 5, 1))
     client = create_app(planner).test_client()
-    planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
 
     page = client.get("/").data
@@ -325,7 +325,7 @@ def test_home_page_renders_upcoming_plans_as_next_up() -> None:
 
 
 def test_every_plan_section_renders(client: FlaskClient, planner: Planner) -> None:
-    kili = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    kili = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     munro = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     planner.add_manual_stage(munro.id, distance_km=17, ascent_m=1350)
 
@@ -359,7 +359,7 @@ def test_post_routes_redirect_to_the_section_they_change(
 def test_stage_inputs_hold_large_values_without_thousands_separators(
     client: FlaskClient, planner: Planner
 ) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.add_manual_stage(plan.id, distance_km=6, ascent_m=1200)
 
     page = client.get(f"/plans/{plan.id}/route").data

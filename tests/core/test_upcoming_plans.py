@@ -11,7 +11,7 @@ def planner() -> Planner:
 
 def test_upcoming_plans_are_nearest_first_with_days_to_go() -> None:
     p = planner()
-    p.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    p.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     p.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     p.create_plan("Old hike", PlanType.MUNRO, date(2027, 4, 1))
 
@@ -47,7 +47,7 @@ def test_upcoming_plan_without_training_has_no_progress() -> None:
 
 def test_upcoming_plan_reports_training_progress_and_the_first_unfinished_week() -> None:
     p = planner()
-    plan = p.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = p.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     schedule = p.get_training_schedule(plan.id)
     assert schedule is not None
     for session in schedule.weeks[0].sessions:
@@ -86,7 +86,7 @@ def test_the_week_containing_today_is_marked_current() -> None:
 
 def test_training_progress_counts_days_until_training_starts() -> None:
     p = planner()
-    p.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))  # week 1 is 12 May
+    p.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))  # week 1 is 12 May
 
     [u] = p.upcoming_plans()
 

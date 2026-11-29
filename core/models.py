@@ -13,7 +13,10 @@ class PlanType(str, Enum):
     MUNRO = "munro"
     UK_TRAIL = "uk_trail"
     THRU_HIKE = "thru_hike"
-    EXPEDITION = "expedition"
+    HIGH_ALTITUDE_SUMMIT = "high_altitude_summit"
+    WILD_CAMPING = "wild_camping"
+    TRAINING_HIKE = "training_hike"
+    MULTI_DAY_TREK = "multi_day_trek"
 
     @property
     def label(self) -> str:
@@ -21,16 +24,26 @@ class PlanType(str, Enum):
             PlanType.MUNRO: "Munro",
             PlanType.UK_TRAIL: "UK trail",
             PlanType.THRU_HIKE: "Thru-hike",
-            PlanType.EXPEDITION: "Expedition",
+            PlanType.HIGH_ALTITUDE_SUMMIT: "High-altitude summit",
+            PlanType.WILD_CAMPING: "Wild camping",
+            PlanType.TRAINING_HIKE: "Training hike",
+            PlanType.MULTI_DAY_TREK: "Multi-day trek",
         }[self]
 
 
-TRAINING_ON_BY_DEFAULT = {PlanType.THRU_HIKE, PlanType.EXPEDITION}
+TRAINING_ON_BY_DEFAULT = {
+    PlanType.THRU_HIKE,
+    PlanType.HIGH_ALTITUDE_SUMMIT,
+    PlanType.MULTI_DAY_TREK,
+}
 DEFAULT_TRAINING_WEEKS = {
     PlanType.MUNRO: 6,
     PlanType.UK_TRAIL: 6,
     PlanType.THRU_HIKE: 16,
-    PlanType.EXPEDITION: 16,
+    PlanType.HIGH_ALTITUDE_SUMMIT: 16,
+    PlanType.MULTI_DAY_TREK: 12,
+    PlanType.WILD_CAMPING: 6,
+    PlanType.TRAINING_HIKE: 4,
 }
 
 
@@ -102,7 +115,7 @@ class TrainingWeek(Base):
 
 
 class AltitudeTick(Base):
-    """A ticked item on an expedition plan's altitude reminders checklist."""
+    """A ticked item on a high-altitude summit plan's altitude reminders checklist."""
 
     __tablename__ = "altitude_tick"
 

@@ -44,7 +44,7 @@ def test_training_settings_apply_together() -> None:
 
 def test_turning_training_off_clears_the_schedule() -> None:
     planner = planner_on(date(2027, 1, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     planner.set_training(plan.id, enabled=False, length_override=None, fitness_override=None)
 
@@ -54,7 +54,7 @@ def test_turning_training_off_clears_the_schedule() -> None:
 @pytest.mark.parametrize("weeks", [0, 53])
 def test_training_length_must_be_between_1_and_52_weeks(weeks: int) -> None:
     planner = planner_on(date(2027, 1, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     with pytest.raises(ValueError):
         planner.set_training(plan.id, enabled=True, length_override=weeks, fitness_override=None)

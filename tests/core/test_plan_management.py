@@ -14,13 +14,13 @@ def test_plan_name_type_and_start_date_can_be_edited(planner: Planner) -> None:
     plan = planner.create_plan("Kili", PlanType.THRU_HIKE, date(2027, 9, 1))
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 15), pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 15), pace_factor_override=None
     )
 
     detail = planner.get_plan(plan.id)
     assert (detail.name, detail.type, detail.start_date) == (
         "Kilimanjaro",
-        PlanType.EXPEDITION,
+        PlanType.HIGH_ALTITUDE_SUMMIT,
         date(2027, 9, 15),
     )
 
@@ -76,13 +76,13 @@ def test_plan_pace_factor_override_replaces_personal_default_for_that_plan(
     planner: Planner,
 ) -> None:
     planner.set_default_pace_factor(1.2)
-    heavy = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    heavy = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     normal = planner.create_plan("Ben Nevis", PlanType.MUNRO, date(2027, 6, 12))
     for plan in (heavy, normal):
         planner.add_manual_stage(plan.id, distance_km=10, ascent_m=600)
 
     planner.update_plan(
-        heavy.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1), pace_factor_override=1.5
+        heavy.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1), pace_factor_override=1.5
     )
 
     heavy_detail = planner.get_plan(heavy.id)
@@ -96,14 +96,14 @@ def test_clearing_plan_pace_factor_override_falls_back_to_personal_default(
     planner: Planner,
 ) -> None:
     planner.set_default_pace_factor(1.2)
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.add_manual_stage(plan.id, distance_km=10, ascent_m=600)
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1), pace_factor_override=1.5
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1), pace_factor_override=1.5
     )
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1), pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1), pace_factor_override=None
     )
 
     detail = planner.get_plan(plan.id)
@@ -113,9 +113,9 @@ def test_clearing_plan_pace_factor_override_falls_back_to_personal_default(
 
 
 def test_plan_pace_factor_override_must_be_positive(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     with pytest.raises(ValueError):
         planner.update_plan(
-            plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1), pace_factor_override=0
+            plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1), pace_factor_override=0
         )
