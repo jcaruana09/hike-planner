@@ -1,7 +1,7 @@
 """The planner service: the single public interface to hike-planner's domain logic."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -12,11 +12,14 @@ from sqlalchemy.pool import StaticPool
 from core import schedule
 from core.altitude import ALTITUDE_DISCLAIMER, ALTITUDE_KEYS, ALTITUDE_REMINDERS
 from core.completion import is_completed, trail_days
-from core.gpx import GpxRoute, parse_gpx
+from core.gpx import GpxRecording, GpxRoute, parse_gpx, parse_recording
 from core.models import (
     TRAINING_ON_BY_DEFAULT,
     AltitudeTick,
     Base,
+    LoggedGpxFile,
+    LoggedHike,
+    LoggedStage,
     Plan,
     PlanType,
     Settings,
@@ -47,6 +50,14 @@ class SessionNotFound(LookupError):
 
 class WeekNotFound(LookupError):
     pass
+
+
+class LoggedHikeNotFound(LookupError):
+    pass
+
+
+class CannotLogHike(ValueError):
+    """A hike that can't be logged as given; the message says what to fix."""
 
 
 NO_ELEVATION_WARNING = "This GPX file has no elevation data. Enter the stage's ascent manually."
@@ -106,7 +117,10 @@ class PlanDetail:
     days_to_go: int
     """Days until the start date; zero or less once the hike is underway or over."""
     completed: bool
-    """A Completed plan: its last day is before today."""
+    """A Completed plan: it has a Logged hike, or its last day is before today."""
+    logged_hike_id: int | None
+    can_log: bool
+    """The hike has started and hasn't been logged yet."""
 
 
 @dataclass(frozen=True)
@@ -196,7 +210,10 @@ class UpcomingPlan:
 
 @dataclass(frozen=True)
 class LogbookEntry:
+    """One Logged hike in the Logbook."""
+
     id: int
+    """The Logged hike's id."""
     name: str
     type: PlanType
     start_date: date
@@ -204,15 +221,67 @@ class LogbookEntry:
     ascent_m: float
     days: int
     highest_m: float | None
-    """The highest GPX elevation across its Stages; None when no Stage has a profile."""
+    """The highest GPX elevation; None when the GPX had no elevation."""
+    moving_hours: float | None
+    """None when the GPX had no timestamps."""
     trained: bool
+    """It was logged from a Plan that had a Training schedule."""
+
+
+@dataclass(frozen=True)
+class LoggedHikeSummary:
+    id: int
+    name: str
+    type: PlanType
+    start_date: date
+    plan_id: int | None
+
+
+@dataclass(frozen=True)
+class LoggedStageView:
+    number: int
+    date: date
+    distance_km: float
+    ascent_m: float
+    elapsed_hours: float | None
+    """None when the GPX had no timestamps."""
+    moving_hours: float | None
+    naismith_hours: float
+    """The Naismith estimate at the default pace factor, to compare with the actual time."""
+
+
+@dataclass(frozen=True)
+class LoggedTotals:
+    distance_km: float
+    ascent_m: float
+    days: int
+    elapsed_hours: float | None
+    moving_hours: float | None
+    naismith_hours: float
+
+
+@dataclass(frozen=True)
+class LoggedHikeDetail:
+    id: int
+    name: str
+    type: PlanType
+    start_date: date
+    plan: PlanSummary | None
+    """The Plan it was logged from, if any."""
+    trained: bool
+    """The linked Plan had a Training schedule."""
+    pace_factor: float
+    stages: list[LoggedStageView]
+    totals: LoggedTotals
+    highest_m: float | None
+    profile: list[ProfileSegment]
 
 
 @dataclass(frozen=True)
 class Record:
-    """A Summit board record: the plan that holds it and its value (m or km)."""
+    """A Summit board record: the Logged hike that holds it and its value (m or km)."""
 
-    plan_id: int
+    hike_id: int
     name: str
     value: float
 
@@ -325,16 +394,17 @@ class Planner:
             return result
 
     def logbook(self) -> list[LogbookEntry]:
-        """Completed plans, newest first."""
+        """Logged hikes, newest first."""
         with self._sessions.begin() as s:
-            today = self._today()
-            done = [p for p in _all_plans(s) if is_completed(p, today)]
-            return [_logbook_entry(p) for p in reversed(done)]
+            hikes = s.scalars(
+                select(LoggedHike).order_by(LoggedHike.start_date.desc(), LoggedHike.id.desc())
+            )
+            return [_logbook_entry(h) for h in hikes]
 
     def summit_board(self, year: int | None) -> SummitBoard:
-        """Totals over Completed plans that start in `year`, or over all of them for None.
+        """Totals over Logged hikes that start in `year`, or over all of them for None.
 
-        Distance is bucketed by month for a year, or by year (first Completed plan's year
+        Distance is bucketed by month for a year, or by year (first Logged hike's year
         to this year) for all time.
         """
         entries = self.logbook()
@@ -372,6 +442,13 @@ class Planner:
             ],
         )
 
+    def unlogged_completed_plans(self) -> list[PlanSummary]:
+        """Completed plans that have no Logged hike yet, newest first."""
+        with self._sessions.begin() as s:
+            today = self._today()
+            plans = [p for p in reversed(_all_plans(s)) if p.logged_hike is None]
+            return [_summary(p) for p in plans if is_completed(p, today)]
+
     def get_plan(self, plan_id: int) -> PlanDetail:
         with self._sessions.begin() as s:
             return self._detail(_load_plan(s, plan_id), _settings(s))
@@ -398,6 +475,95 @@ class Planner:
     def delete_plan(self, plan_id: int) -> None:
         with self._sessions.begin() as s:
             s.delete(_load_plan(s, plan_id))
+
+    # --- Logged hikes ------------------------------------------------------
+
+    def log_hike(
+        self,
+        name: str | None,
+        type: PlanType,
+        gpx_files: list[bytes],
+        start_date: date | None,
+        plan_id: int | None = None,
+    ) -> LoggedHikeSummary:
+        """Record a walked hike from its GPX file(s).
+
+        A blank name takes the GPX's track name, and a missing date the first timestamp's
+        local date. With `plan_id` the Logged hike is linked to that Plan, which then
+        counts as a Completed plan.
+        """
+        recording = parse_recording(gpx_files)
+        name = (name or "").strip() or recording.name
+        if not name:
+            raise CannotLogHike("Give the hike a name: its GPX file doesn't have one.")
+        start_date = start_date or recording.days[0].date
+        if start_date is None:
+            raise CannotLogHike("Enter the hike's date: its GPX file has no timestamps.")
+        with self._sessions.begin() as s:
+            plan = None
+            if plan_id is not None:
+                plan = _load_plan(s, plan_id)
+                if plan.logged_hike is not None:
+                    raise CannotLogHike("This plan has already been logged.")
+            hike = LoggedHike(name=name, type=type, start_date=start_date, plan=plan)
+            _apply_recording(hike, recording, gpx_files)
+            s.add(hike)
+            s.flush()
+            return _logged_summary(hike)
+
+    def get_logged_hike(self, hike_id: int) -> LoggedHikeDetail:
+        with self._sessions.begin() as s:
+            hike = _load_logged_hike(s, hike_id)
+            pace = _settings(s).default_pace_factor
+            stages = [
+                LoggedStageView(
+                    number=i,
+                    date=hike.start_date + timedelta(days=i - 1),
+                    distance_km=st.distance_km,
+                    ascent_m=st.ascent_m,
+                    elapsed_hours=_hours(st.elapsed_s),
+                    moving_hours=_hours(st.moving_s),
+                    naismith_hours=naismith_hours(st.distance_km, st.ascent_m, pace),
+                )
+                for i, st in enumerate(hike.stages, 1)
+            ]
+            profile = _segments(hike.stages)
+            return LoggedHikeDetail(
+                id=hike.id,
+                name=hike.name,
+                type=hike.type,
+                start_date=hike.start_date,
+                plan=_summary(hike.plan) if hike.plan else None,
+                trained=_trained(hike),
+                pace_factor=pace,
+                stages=stages,
+                totals=LoggedTotals(
+                    distance_km=sum(st.distance_km for st in stages),
+                    ascent_m=sum(st.ascent_m for st in stages),
+                    days=len(stages),
+                    elapsed_hours=_total(st.elapsed_hours for st in stages),
+                    moving_hours=_total(st.moving_hours for st in stages),
+                    naismith_hours=sum(st.naismith_hours for st in stages),
+                ),
+                highest_m=_highest(profile),
+                profile=profile,
+            )
+
+    def update_logged_hike(self, hike_id: int, name: str, type: PlanType, start_date: date) -> None:
+        """Edit a Logged hike's details. Its days move with the start date."""
+        with self._sessions.begin() as s:
+            hike = _load_logged_hike(s, hike_id)
+            hike.name, hike.type, hike.start_date = name, type, start_date
+
+    def replace_logged_hike_gpx(self, hike_id: int, gpx_files: list[bytes]) -> None:
+        """Recalculate a Logged hike's stages from new GPX file(s); its details stay."""
+        recording = parse_recording(gpx_files)
+        with self._sessions.begin() as s:
+            _apply_recording(_load_logged_hike(s, hike_id), recording, gpx_files)
+
+    def delete_logged_hike(self, hike_id: int) -> None:
+        with self._sessions.begin() as s:
+            s.delete(_load_logged_hike(s, hike_id))
 
     # --- Training ----------------------------------------------------------
 
@@ -643,6 +809,8 @@ class Planner:
             totals=totals,
             days_to_go=(plan.start_date - self._today()).days,
             completed=is_completed(plan, self._today()),
+            logged_hike_id=plan.logged_hike.id if plan.logged_hike else None,
+            can_log=plan.logged_hike is None and plan.start_date <= self._today(),
         )
 
 
@@ -683,6 +851,52 @@ def _apply_route(stage: Stage, route: GpxRoute) -> None:
     stage.profile_json = json.dumps(route.profile) if route.profile else None
 
 
+def _load_logged_hike(s: Session, hike_id: int) -> LoggedHike:
+    hike = s.get(LoggedHike, hike_id)
+    if hike is None:
+        raise LoggedHikeNotFound(hike_id)
+    return hike
+
+
+def _apply_recording(hike: LoggedHike, recording: GpxRecording, files: list[bytes]) -> None:
+    hike.stages = [
+        LoggedStage(
+            position=i,
+            distance_km=day.route.distance_km,
+            ascent_m=day.route.ascent_m or 0.0,
+            profile_json=json.dumps(day.route.profile) if day.route.profile else None,
+            elapsed_s=day.elapsed_s,
+            moving_s=day.moving_s,
+        )
+        for i, day in enumerate(recording.days)
+    ]
+    hike.files = [LoggedGpxFile(position=i, data=data) for i, data in enumerate(files)]
+
+
+def _logged_summary(hike: LoggedHike) -> LoggedHikeSummary:
+    return LoggedHikeSummary(hike.id, hike.name, hike.type, hike.start_date, hike.plan_id)
+
+
+def _trained(hike: LoggedHike) -> bool:
+    return hike.plan is not None and hike.plan.training_enabled
+
+
+def _hours(seconds: float | None) -> float | None:
+    return None if seconds is None else seconds / 3600
+
+
+def _total(values: Iterable[float | None]) -> float | None:
+    """The sum, or None if any value is unknown."""
+    known = list(values)
+    if any(v is None for v in known):
+        return None
+    return sum(v for v in known if v is not None)
+
+
+def _highest(profile: list[ProfileSegment]) -> float | None:
+    return max((ele for seg in profile for _, ele in seg.points), default=None)
+
+
 def _load_week(s: Session, week_id: int) -> TrainingWeek:
     week = s.get(TrainingWeek, week_id)
     if week is None:
@@ -698,9 +912,14 @@ def _load_session(s: Session, session_id: int) -> TrainingSession:
 
 
 def _profile(plan: Plan) -> list[ProfileSegment]:
+    return _segments(plan.stages)
+
+
+def _segments(stages: Sequence[Stage | LoggedStage]) -> list[ProfileSegment]:
+    """Each stage's profile against distance from the start of the whole hike."""
     segments = []
     offset_km = 0.0
-    for number, stage in enumerate(plan.stages, 1):
+    for number, stage in enumerate(stages, 1):
         if stage.profile_json is not None:
             points = [(offset_km + km, ele) for km, ele in json.loads(stage.profile_json)]
             segments.append(ProfileSegment(number, points))
@@ -726,18 +945,18 @@ def _all_plans(s: Session) -> list[Plan]:
     return list(s.scalars(select(Plan).order_by(Plan.start_date, Plan.id)))
 
 
-def _logbook_entry(plan: Plan) -> LogbookEntry:
-    elevations = [ele for seg in _profile(plan) for _, ele in seg.points]
+def _logbook_entry(hike: LoggedHike) -> LogbookEntry:
     return LogbookEntry(
-        id=plan.id,
-        name=plan.name,
-        type=plan.type,
-        start_date=plan.start_date,
-        distance_km=sum(st.distance_km for st in plan.stages),
-        ascent_m=sum(st.ascent_m for st in plan.stages),
-        days=trail_days(plan),
-        highest_m=max(elevations, default=None),
-        trained=plan.training_enabled,
+        id=hike.id,
+        name=hike.name,
+        type=hike.type,
+        start_date=hike.start_date,
+        distance_km=sum(st.distance_km for st in hike.stages),
+        ascent_m=sum(st.ascent_m for st in hike.stages),
+        days=len(hike.stages),
+        highest_m=_highest(_segments(hike.stages)),
+        moving_hours=_total(_hours(st.moving_s) for st in hike.stages),
+        trained=_trained(hike),
     )
 
 

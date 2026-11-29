@@ -3,7 +3,7 @@
 from datetime import date
 from enum import Enum
 
-from sqlalchemy import ForeignKey, Text
+from sqlalchemy import ForeignKey, LargeBinary, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from core.training import FitnessLevel, SessionType
@@ -81,6 +81,8 @@ class Plan(Base):
     stages: Mapped[list["Stage"]] = relationship(
         back_populates="plan", order_by="Stage.position", cascade="all, delete-orphan"
     )
+    logged_hike: Mapped["LoggedHike | None"] = relationship(back_populates="plan")
+    """Deleting the Plan keeps its Logged hike and clears the link."""
 
 
 class Stage(Base):
@@ -137,3 +139,53 @@ class TrainingSession(Base):
     note: Mapped[str | None]
     ticked: Mapped[bool] = mapped_column(default=False)
     week: Mapped[TrainingWeek] = relationship(back_populates="sessions")
+
+
+class LoggedHike(Base):
+    """A hike that has been walked, recorded from its GPX. See GLOSSARY.md."""
+
+    __tablename__ = "logged_hike"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    type: Mapped[PlanType]
+    start_date: Mapped[date]
+    """The first day; Logged stage n falls on start_date + (n - 1) days."""
+    plan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("plan.id", ondelete="SET NULL"), unique=True, default=None
+    )
+    plan: Mapped[Plan | None] = relationship(back_populates="logged_hike")
+    stages: Mapped[list["LoggedStage"]] = relationship(
+        back_populates="hike", order_by="LoggedStage.position", cascade="all, delete-orphan"
+    )
+    files: Mapped[list["LoggedGpxFile"]] = relationship(
+        order_by="LoggedGpxFile.position", cascade="all, delete-orphan"
+    )
+
+
+class LoggedStage(Base):
+    """One calendar day of a Logged hike."""
+
+    __tablename__ = "logged_stage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hike_id: Mapped[int] = mapped_column(ForeignKey("logged_hike.id"))
+    position: Mapped[int]
+    distance_km: Mapped[float]
+    ascent_m: Mapped[float]
+    profile_json: Mapped[str | None] = mapped_column(Text, default=None)
+    """JSON list of [km from the start of the day, elevation m] pairs."""
+    elapsed_s: Mapped[float | None] = mapped_column(default=None)
+    moving_s: Mapped[float | None] = mapped_column(default=None)
+    hike: Mapped[LoggedHike] = relationship(back_populates="stages")
+
+
+class LoggedGpxFile(Base):
+    """An uploaded GPX file of a Logged hike, kept as uploaded so figures can be re-derived."""
+
+    __tablename__ = "logged_gpx_file"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hike_id: Mapped[int] = mapped_column(ForeignKey("logged_hike.id"))
+    position: Mapped[int]
+    data: Mapped[bytes] = mapped_column(LargeBinary)
