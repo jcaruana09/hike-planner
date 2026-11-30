@@ -32,7 +32,7 @@ def week_sessions(planner: Planner, plan_id: int, number: int) -> list[tuple[obj
         (PlanType.MUNRO, False),
         (PlanType.UK_TRAIL, False),
         (PlanType.THRU_HIKE, True),
-        (PlanType.EXPEDITION, True),
+        (PlanType.HIGH_ALTITUDE_SUMMIT, True),
     ],
 )
 def test_training_toggle_defaults_by_plan_type(
@@ -59,7 +59,7 @@ def test_training_can_be_turned_on_for_a_munro_and_off_again(planner: Planner) -
         (PlanType.MUNRO, 6),
         (PlanType.UK_TRAIL, 6),
         (PlanType.THRU_HIKE, 16),
-        (PlanType.EXPEDITION, 16),
+        (PlanType.HIGH_ALTITUDE_SUMMIT, 16),
     ],
 )
 def test_default_training_length_depends_on_plan_type(
@@ -104,7 +104,7 @@ def test_training_length_can_be_overridden_and_reset(planner: Planner) -> None:
 
 
 def test_week_one_uses_regular_fitness_by_default(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     assert planner.get_settings().default_fitness == FitnessLevel.REGULAR
     assert week_sessions(planner, plan.id, 1) == [
@@ -118,7 +118,7 @@ def test_week_one_uses_regular_fitness_by_default(planner: Planner) -> None:
 
 def test_week_one_follows_personal_default_fitness_level(planner: Planner) -> None:
     planner.set_default_fitness(FitnessLevel.BEGINNER)
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     assert week_sessions(planner, plan.id, 1) == [
         (S, None, None, None),
@@ -129,7 +129,7 @@ def test_week_one_follows_personal_default_fitness_level(planner: Planner) -> No
 
 def test_plan_fitness_override_beats_personal_default(planner: Planner) -> None:
     planner.set_default_fitness(FitnessLevel.BEGINNER)
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     planner.set_training(
         plan.id, enabled=True, length_override=None, fitness_override=FitnessLevel.FIT
@@ -185,7 +185,7 @@ def test_deload_and_taper_weeks_include_a_rest_session(planner: Planner) -> None
 def test_sixteen_week_plan_deloads_every_fourth_week_and_tapers_for_two(
     planner: Planner,
 ) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     training = planner.get_training_schedule(plan.id)
     assert training is not None
@@ -197,8 +197,8 @@ def test_sixteen_week_plan_deloads_every_fourth_week_and_tapers_for_two(
 
 
 def test_generation_is_deterministic(planner: Planner) -> None:
-    a = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
-    b = planner.create_plan("Kilimanjaro again", PlanType.EXPEDITION, date(2027, 9, 1))
+    a = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
+    b = planner.create_plan("Kilimanjaro again", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     def shape(plan_id: int) -> list[list[tuple[object, ...]]]:
         training = planner.get_training_schedule(plan_id)
@@ -209,7 +209,7 @@ def test_generation_is_deterministic(planner: Planner) -> None:
 
 
 def test_training_plan_carries_guidance_not_medical_advice_note(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     training = planner.get_training_schedule(plan.id)
 

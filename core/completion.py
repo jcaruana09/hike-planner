@@ -1,7 +1,7 @@
-"""When a Plan's hike is over. Shared by Linked hikes, the Logbook and the Summit board.
+"""When a Plan's hike is over. Shared by Linked hikes, Upcoming plans and the plan page.
 
-Terms follow GLOSSARY.md: a Completed plan is one whose last day is before today; every
-other Plan is an Upcoming plan, including one that is underway.
+Terms follow GLOSSARY.md: a Completed plan is one with a Logged hike, or whose last day is
+before today; every other Plan is an Upcoming plan, including one that is underway.
 """
 
 from datetime import date, timedelta
@@ -19,4 +19,4 @@ def last_day(plan: Plan) -> date:
 
 
 def is_completed(plan: Plan, today: date) -> bool:
-    return last_day(plan) < today
+    return plan.logged_hike is not None or last_day(plan) < today

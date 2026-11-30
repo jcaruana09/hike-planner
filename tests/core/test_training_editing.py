@@ -22,7 +22,7 @@ def planner() -> Planner:
 @pytest.fixture
 def plan_id(planner: Planner) -> int:
     # Regular fitness, 16 weeks.
-    return planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1)).id
+    return planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1)).id
 
 
 def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
@@ -122,7 +122,7 @@ def test_regenerating_keeps_ticked_weeks_and_restarts_around_them(
 
 def test_regenerating_from_a_week_that_has_started_leaves_started_weeks_alone() -> None:
     planner = Planner.in_memory(today=lambda: date(2027, 7, 15))  # weeks 1-10 started
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     before = training(planner, plan.id)
 
     planner.regenerate_from(plan.id, 9)

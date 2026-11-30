@@ -13,19 +13,27 @@ One ordered leg of a **Plan**, usually one day's walking, with a distance and an
 _Avoid_: Day, leg
 
 **Completed plan**:
-A **Plan** whose last day (its start date plus one day per **Stage**) is before today.
+A **Plan** that has a **Logged hike**, or whose last day (its start date plus one day per **Stage**) is before today.
 _Avoid_: Past hike, finished trip
 
 **Upcoming plan**:
 A **Plan** that is not yet a **Completed plan**, including one that is underway.
 _Avoid_: Future hike
 
+**Logged hike**:
+A hike that has been walked, recorded from an uploaded GPX of it, with one or more **Logged stages**. It may be linked to the **Plan** it was prepared under, but doesn't need one.
+_Avoid_: Completed hike, activity, log entry
+
+**Logged stage**:
+One calendar day of a **Logged hike**, with its distance, ascent, elevation profile and, when the GPX has timestamps, elapsed and moving time.
+_Avoid_: Day, Stage (that word belongs to a **Plan**)
+
 **Logbook**:
-The record of **Completed plans**, newest first, grouped by year.
+The record of **Logged hikes**, newest first, grouped by year.
 _Avoid_: History (that word belongs to **History week**)
 
 **Summit board**:
-The totals over **Completed plans** (distance, ascent, hikes, days on trail, highest point, longest hike), for all time or for one year.
+The totals over **Logged hikes** (distance, ascent, hikes, days on trail, highest point, longest hike), for all time or for one year.
 _Avoid_: Stats page, dashboard
 
 ## Training

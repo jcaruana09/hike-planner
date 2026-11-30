@@ -24,7 +24,7 @@ def shape(week: WeekView) -> tuple[object, ...]:
 
 def test_moving_the_hike_keeps_started_weeks_and_moves_future_edited_ones() -> None:
     planner = planner_on(date(2027, 7, 15))  # weeks 1-10 of 16 have started
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     before = training(planner, plan.id)
     planner.tick_session(before.weeks[2].sessions[0].id, True)
     week_twelve = before.weeks[11]
@@ -33,7 +33,7 @@ def test_moving_the_hike_keeps_started_weeks_and_moves_future_edited_ones() -> N
     before = training(planner, plan.id)
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 15), pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 15), pace_factor_override=None
     )
 
     after = training(planner, plan.id)
@@ -78,7 +78,7 @@ def test_lengthening_before_training_starts_keeps_ticked_and_edited_weeks() -> N
 
 def test_shortening_before_training_starts_drops_unneeded_future_weeks() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
 
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
@@ -90,7 +90,7 @@ def test_shortening_before_training_starts_drops_unneeded_future_weeks() -> None
 
 def test_shortening_after_training_starts_keeps_the_weeks_already_done() -> None:
     planner = planner_on(date(2027, 6, 1))  # weeks 1-3 of 16 have started
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     before = training(planner, plan.id)
 
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
@@ -128,12 +128,12 @@ def contiguous(weeks: list[WeekView]) -> bool:
 
 def test_moving_the_hike_a_few_days_around_a_ticked_week_keeps_a_full_schedule() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     week_eight = training(planner, plan.id).weeks[7]
     planner.tick_session(week_eight.sessions[0].id, True)
 
     planner.update_plan(
-        plan.id, "Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 4), pace_factor_override=None
+        plan.id, "Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 4), pace_factor_override=None
     )
 
     after = training(planner, plan.id)
@@ -143,7 +143,7 @@ def test_moving_the_hike_a_few_days_around_a_ticked_week_keeps_a_full_schedule()
     assert after.weeks[-1].ends_on == date(2027, 9, 3)
     assert (after.weeks[7].starts_on, after.weeks[7].completed) == (date(2027, 7, 3), 1)
     # Every other week follows a normal 16-week progression for its position.
-    fresh = planner.create_plan("Fresh", PlanType.EXPEDITION, date(2027, 9, 4))
+    fresh = planner.create_plan("Fresh", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 4))
     expected = training(planner, fresh.id).weeks
     assert [shape(w) for i, w in enumerate(after.weeks) if i != 7] == [
         shape(w) for i, w in enumerate(expected) if i != 7
@@ -153,7 +153,7 @@ def test_moving_the_hike_a_few_days_around_a_ticked_week_keeps_a_full_schedule()
 
 def test_lengthening_after_training_starts_fills_the_new_past_weeks() -> None:
     planner = planner_on(date(2027, 6, 1))  # weeks 1-3 of 16 (from 12 May) have started
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     before = training(planner, plan.id)
 
     planner.set_training(plan.id, enabled=True, length_override=20, fitness_override=None)
@@ -163,7 +163,7 @@ def test_lengthening_after_training_starts_fills_the_new_past_weeks() -> None:
     assert contiguous(after.weeks)
     assert after.weeks[0].starts_on == date(2027, 4, 14)
     assert [shape(w) for w in after.weeks[4:7]] == [shape(w) for w in before.weeks[:3]]
-    fresh = planner.create_plan("Fresh", PlanType.EXPEDITION, date(2027, 9, 1))
+    fresh = planner.create_plan("Fresh", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     planner.set_training(fresh.id, enabled=True, length_override=20, fitness_override=None)
     expected = training(planner, fresh.id).weeks
     assert [shape(w) for w in after.weeks[:4]] == [shape(w) for w in expected[:4]]

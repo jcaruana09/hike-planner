@@ -1,4 +1,4 @@
-"""Altitude reminders for expedition plans (e.g. Kilimanjaro). General guidance only."""
+"""Altitude reminders for high-altitude summit plans (e.g. Kilimanjaro). General guidance only."""
 
 ALTITUDE_DISCLAIMER = (
     "General preparation reminders, not medical advice. "

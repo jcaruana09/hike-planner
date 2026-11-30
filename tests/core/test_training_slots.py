@@ -24,7 +24,7 @@ def cardio(week: WeekView) -> int | None:
 
 def test_shrinking_keeps_ticked_future_weeks_off_grid_and_drops_edited_only_ones() -> None:
     planner = planner_on(date(2027, 4, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     weeks = training(planner, plan.id).weeks
     planner.tick_session(weeks[1].sessions[0].id, True)  # 19 May
     planner.update_week(weeks[2].id, [SessionEdit(SessionType.REST, note="Away")])  # 26 May
@@ -42,7 +42,7 @@ def test_shrinking_keeps_ticked_future_weeks_off_grid_and_drops_edited_only_ones
 
 def test_week_numbers_come_from_slots_after_shrinking_once_training_has_started() -> None:
     planner = planner_on(date(2027, 6, 1))  # weeks from 12, 19 and 26 May have started
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
 
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
@@ -54,7 +54,7 @@ def test_week_numbers_come_from_slots_after_shrinking_once_training_has_started(
 
 def test_regenerate_from_week_n_targets_slot_numbers_after_a_resize() -> None:
     planner = planner_on(date(2027, 6, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
     before = training(planner, plan.id).weeks
 
@@ -71,7 +71,7 @@ def test_regenerate_from_week_n_targets_slot_numbers_after_a_resize() -> None:
 @pytest.mark.parametrize("week_number", [0, 9])
 def test_regenerate_from_rejects_a_week_outside_the_slots(week_number: int) -> None:
     planner = planner_on(date(2027, 6, 1))
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, KILI_START)
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, KILI_START)
     planner.set_training(plan.id, enabled=True, length_override=8, fitness_override=None)
 
     with pytest.raises(ValueError):

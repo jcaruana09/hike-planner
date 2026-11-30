@@ -18,7 +18,7 @@ def training(planner: Planner, plan_id: int) -> TrainingScheduleView:
 
 
 def test_ticking_sessions_updates_week_and_overall_completion(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     week_one = training(planner, plan.id).weeks[0]
     assert (week_one.completed, week_one.total) == (0, 5)
 
@@ -32,7 +32,7 @@ def test_ticking_sessions_updates_week_and_overall_completion(planner: Planner) 
 
 
 def test_unticking_a_session_reverses_the_count(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     session = training(planner, plan.id).weeks[3].sessions[0]
     planner.tick_session(session.id, True)
 
@@ -43,7 +43,7 @@ def test_unticking_a_session_reverses_the_count(planner: Planner) -> None:
 
 
 def test_a_single_week_can_be_fetched_by_id(planner: Planner) -> None:
-    plan = planner.create_plan("Kilimanjaro", PlanType.EXPEDITION, date(2027, 9, 1))
+    plan = planner.create_plan("Kilimanjaro", PlanType.HIGH_ALTITUDE_SUMMIT, date(2027, 9, 1))
     week = training(planner, plan.id).weeks[3]
 
     assert planner.get_week(week.id) == week

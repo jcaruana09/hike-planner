@@ -23,7 +23,7 @@
           <div class="rounded-xl bg-secondary p-3 text-secondary-content shadow-md">
             <p class="text-xs font-semibold uppercase opacity-80">▲ Highest point</p>
             <p class="tabular text-xl font-extrabold">{{ board.highest.value|whole ~ ' m' if board.highest else '–' }}</p>
-            <p class="truncate text-xs opacity-80">{{ board.highest.name if board.highest }}</p>
+            <p class="truncate text-xs opacity-80">{% if board.highest %}<a class="link-hover" href="{{ url_for('logged_hike', hike_id=board.highest.hike_id) }}">{{ board.highest.name }}</a>{% endif %}</p>
           </div>
           <div class="rounded-xl bg-primary-content/10 p-3">
             <p class="text-xs uppercase opacity-70">Elevation gain</p>
@@ -32,7 +32,7 @@
           <div class="rounded-xl bg-primary-content/10 p-3">
             <p class="text-xs uppercase opacity-70">Longest hike</p>
             <p class="tabular text-xl font-bold">{{ board.longest.value|num ~ ' km' if board.longest else '–' }}</p>
-            <p class="truncate text-xs opacity-70">{{ board.longest.name if board.longest }}</p>
+            <p class="truncate text-xs opacity-70">{% if board.longest %}<a class="link-hover" href="{{ url_for('logged_hike', hike_id=board.longest.hike_id) }}">{{ board.longest.name }}</a>{% endif %}</p>
           </div>
           <div class="rounded-xl bg-primary-content/10 p-3">
             <p class="text-xs uppercase opacity-70">Days on trail</p>
@@ -143,15 +143,26 @@
 
 {# ---------------- Logbook ---------------- #}
 <section class="space-y-4">
-  <h2 class="text-xl font-bold">Logbook</h2>
+  <div class="flex items-center justify-between">
+    <h2 class="text-xl font-bold">Logbook</h2>
+    <button class="btn btn-primary btn-sm" data-open="log-hike">+ Log a hike</button>
+  </div>
+  {% if unlogged %}
+  <div class="alert flex-wrap bg-base-100 shadow-sm">
+    <span class="font-semibold">Finished these? Log them from their GPX to add them to your Logbook:</span>
+    <span class="flex flex-wrap gap-2">
+      {% for p in unlogged %}<a class="btn btn-outline btn-sm" href="{{ url_for('plan_page', plan_id=p.id) }}#log">{{ p.name }} · {{ p.start_date.strftime('%d %b %Y') }}</a>{% endfor %}
+    </span>
+  </div>
+  {% endif %}
   {% if logbook %}
   <div class="overflow-hidden rounded-box bg-base-100 shadow-sm">
     <table class="table">
-      <thead><tr><th>Date</th><th>Hike</th><th>Type</th><th class="text-right">Distance</th><th class="text-right">Ascent</th><th class="text-right">Highest</th><th class="text-right">Days</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Hike</th><th>Type</th><th class="text-right">Distance</th><th class="text-right">Ascent</th><th class="text-right">Highest</th><th class="text-right">Days</th><th class="text-right">Moving</th><th></th></tr></thead>
       {% for year, entries in logbook|groupby('start_date.year')|reverse %}
       <tbody class="tabular">
         <tr class="bg-base-200/70">
-          <td colspan="8" class="py-2">
+          <td colspan="9" class="py-2">
             <span class="text-base font-extrabold">{{ year }}</span>
             <span class="ml-2 text-sm text-base-content/60">{{ entries|length }} hike{{ 's' if entries|length != 1 }} · {{ entries|sum(attribute='distance_km')|whole }} km · {{ entries|sum(attribute='ascent_m')|whole }} m</span>
           </td>
@@ -159,12 +170,13 @@
         {% for e in entries %}
         <tr class="hover">
           <td class="text-base-content/60">{{ e.start_date.strftime('%d %b') }}</td>
-          <td class="font-semibold"><a class="link-hover" href="{{ url_for('plan_page', plan_id=e.id) }}">{{ e.name }}</a></td>
+          <td class="font-semibold"><a class="link-hover" href="{{ url_for('logged_hike', hike_id=e.id) }}">{{ e.name }}</a></td>
           <td class="text-base-content/60">{{ e.type.label }}</td>
           <td class="text-right">{{ e.distance_km|num }} km</td>
           <td class="text-right">{{ e.ascent_m|whole }} m</td>
           <td class="text-right">{{ e.highest_m|whole ~ ' m' if e.highest_m is not none }}</td>
           <td class="text-right">{{ e.days }}</td>
+          <td class="text-right">{{ e.moving_hours|hours if e.moving_hours is not none }}</td>
           <td class="text-right">{% if e.trained %}<span class="badge badge-ghost badge-sm" title="Had a training schedule">trained</span>{% endif %}</td>
         </tr>
         {% endfor %}
@@ -173,7 +185,7 @@
     </table>
   </div>
   {% else %}
-  <div class="rounded-box bg-base-100 p-6 text-sm text-base-content/60 shadow-sm">Hikes appear here once their last day is over.</div>
+  <div class="rounded-box bg-base-100 p-6 text-sm text-base-content/60 shadow-sm">Hikes appear here once you log them from their GPX.</div>
   {% endif %}
 </section>
 {% endblock %}

@@ -9,38 +9,9 @@
   {% if profile %}
   <div class="rounded-box bg-base-100 p-6 shadow-sm">
     <p class="mb-3 font-bold">Elevation profile</p>
-    <div class="relative h-64 w-full"><canvas id="elevation-chart" aria-label="Elevation profile" role="img"></canvas></div>
+    {% include "_elevation_chart.html" %}
     <p class="mt-2 text-xs text-base-content/60">From GPX stages. Manual stages count in the totals but have no profile, so they show as gaps.</p>
   </div>
-  <script type="application/json" id="elevation-data">{{ profile|tojson }}</script>
-  <script>
-    (() => {
-      const css = getComputedStyle(document.documentElement);
-      const colour = (v, a = 1) => `oklch(${css.getPropertyValue(v).trim()} / ${a})`;
-      const palette = ["--p", "--s", "--a", "--n"];
-      const datasets = JSON.parse(document.getElementById("elevation-data").textContent).map((d, i) => ({
-        ...d, showLine: true, fill: "origin", pointRadius: 0, borderWidth: 2, tension: 0.2,
-        borderColor: colour(palette[i % palette.length]),
-        backgroundColor: colour(palette[i % palette.length], 0.15),
-      }));
-      new Chart(document.getElementById("elevation-chart"), {
-        type: "scatter",
-        data: { datasets },
-        options: {
-          maintainAspectRatio: false,
-          interaction: { mode: "nearest", intersect: false },
-          plugins: {
-            legend: { display: datasets.length > 1 },
-            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${Math.round(ctx.parsed.y)} m at ${ctx.parsed.x.toFixed(1)} km` } },
-          },
-          scales: {
-            x: { type: "linear", min: 0, title: { display: true, text: "Distance (km)" } },
-            y: { title: { display: true, text: "Elevation (m)" } },
-          },
-        },
-      });
-    })();
-  </script>
   {% elif plan.stages %}
   <div class="rounded-box bg-base-100 p-6 shadow-sm">
     <p class="mb-1 font-bold">Daily ascent</p>

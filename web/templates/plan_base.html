@@ -21,6 +21,11 @@
         {% if not plan.completed and plan.days_to_go > 0 %}<span class="tabular text-xl font-extrabold text-primary">{{ plan.days_to_go }}</span> day{{ 's' if plan.days_to_go != 1 }} to go
         {% else %}<span class="font-bold text-primary">{{ ui.countdown(plan.days_to_go, plan.completed)|capitalize }}</span>{% endif %}
       </p>
+      {% if plan.logged_hike_id %}
+      <a class="btn btn-outline btn-sm btn-block mt-2" href="{{ url_for('logged_hike', hike_id=plan.logged_hike_id) }}">View the logged hike →</a>
+      {% elif plan.can_log %}
+      <button class="btn btn-primary btn-sm btn-block mt-2" data-open="log-hike">Log this hike</button>
+      {% endif %}
     </div>
     <ul class="menu gap-1 p-0">
       {% for key, label, endpoint in sections %}
@@ -81,5 +86,6 @@
     </form>
   </div>
 </dialog>
+{% if plan.can_log %}{{ ui.log_hike_dialog(plan.name, plan.type, plan.id) }}{% endif %}
 {% block dialogs %}{% endblock %}
 {% endblock %}

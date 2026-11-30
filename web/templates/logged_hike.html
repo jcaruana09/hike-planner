@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}{{ hike.name }} · Hike Planner{% endblock %}
+{% block content %}
+{% set t = hike.totals %}
+<section class="space-y-6">
+  <div class="flex items-end justify-between gap-4">
+    <div>
+      <a href="{{ url_for('plan_list') }}" class="text-sm text-base-content/60 hover:text-primary">← Logbook</a>
+      <div class="mt-2 flex items-center gap-2"><h1 class="text-3xl font-extrabold">{{ hike.name }}</h1>{{ ui.type_badge(hike.type) }}{% if hike.trained %}<span class="badge badge-ghost" title="Had a training schedule">trained</span>{% endif %}</div>
+      <p class="text-base-content/70">
+        {{ hike.start_date.strftime('%a %d %B %Y') }}{% if t.days > 1 %} · {{ ui.plural(t.days, 'day') }}{% endif %}
+        {% if hike.plan %} · from the plan <a class="link" href="{{ url_for('plan_page', plan_id=hike.plan.id) }}">{{ hike.plan.name }}</a>{% endif %}
+      </p>
+    </div>
+    <button class="btn btn-sm" data-open="edit-logged-hike">✎ Edit</button>
+  </div>
+
+  <div class="grid grid-cols-5 gap-3">
+    {% for label, value in [
+      ('Distance', t.distance_km|num ~ ' km'),
+      ('Ascent', t.ascent_m|whole ~ ' m'),
+      ('Highest', hike.highest_m|whole ~ ' m' if hike.highest_m is not none else '–'),
+      ('Moving', t.moving_hours|hours if t.moving_hours is not none else '–'),
+      ('Naismith', t.naismith_hours|hours),
+    ] %}
+    <div class="rounded-box bg-base-100 p-4 shadow-sm">
+      <p class="text-xs uppercase text-base-content/60">{{ label }}</p>
+      <p class="tabular text-xl font-bold">{{ value }}</p>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if profile %}
+  <div class="rounded-box bg-base-100 p-6 shadow-sm">
+    <p class="mb-3 font-bold">Elevation profile</p>
+    {% include "_elevation_chart.html" %}
+  </div>
+  {% endif %}
+
+  <div class="overflow-hidden rounded-box bg-base-100 shadow-sm">
+    <table class="table">
+      <thead><tr><th>Day</th><th>Date</th><th class="text-right">Distance</th><th class="text-right">Ascent</th><th class="text-right">Elapsed</th><th class="text-right">Moving</th><th class="text-right">Naismith (×{{ hike.pace_factor }})</th></tr></thead>
+      <tbody class="tabular">
+        {% for st in hike.stages %}
+        <tr>
+          <td class="font-bold">{{ st.number }}</td>
+          <td>{{ st.date.strftime('%a %d %b') }}</td>
+          <td class="text-right">{{ st.distance_km|num }} km</td>
+          <td class="text-right">{{ st.ascent_m|whole }} m</td>
+          <td class="text-right">{{ st.elapsed_hours|hours if st.elapsed_hours is not none else '—' }}</td>
+          <td class="text-right">{{ st.moving_hours|hours if st.moving_hours is not none else '—' }}</td>
+          <td class="text-right">{{ st.naismith_hours|hours }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if t.moving_hours is none %}
+  <p class="text-sm text-base-content/60">This GPX has no timestamps, so there are no actual times to compare with Naismith.</p>
+  {% endif %}
+</section>
+
+<dialog id="edit-logged-hike" class="modal">
+  <div class="modal-box space-y-4">
+    <h3 class="text-lg font-bold">Edit logged hike</h3>
+    <form class="grid grid-cols-2 gap-3" method="post" action="{{ url_for('edit_logged_hike', hike_id=hike.id) }}">
+      <label class="form-control col-span-2">
+        <span class="label-text">Name</span>
+        <input class="input input-bordered" name="name" value="{{ hike.name }}" required>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Type</span>
+        <select class="select select-bordered" name="type">
+          {% for ty in plan_types %}<option value="{{ ty.value }}" {% if ty == hike.type %}selected{% endif %}>{{ ty.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="form-control">
+        <span class="label-text">Date (first day)</span>
+        <input class="input input-bordered" type="date" name="start_date" value="{{ hike.start_date.isoformat() }}" required>
+      </label>
+      <div class="modal-action col-span-2 mt-2">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button class="btn btn-primary">Save</button>
+      </div>
+    </form>
+    <form class="space-y-2 border-t border-base-200 pt-4" method="post" enctype="multipart/form-data" action="{{ url_for('replace_logged_hike_gpx', hike_id=hike.id) }}">
+      <p class="text-sm font-semibold">Replace GPX</p>
+      <input class="file-input file-input-bordered file-input-sm w-full" type="file" name="gpx" accept=".gpx" multiple required aria-label="GPX file(s)">
+      <button class="btn btn-sm">Replace and recalculate</button>
+    </form>
+    <form class="border-t border-base-200 pt-4" method="post" action="{{ url_for('delete_logged_hike', hike_id=hike.id) }}" onsubmit="return confirm('Delete this logged hike?')">
+      <button class="btn btn-error btn-outline btn-sm">Delete logged hike</button>
+    </form>
+  </div>
+</dialog>
+{% endblock %}
